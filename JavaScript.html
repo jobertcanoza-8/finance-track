@@ -282,7 +282,7 @@
         <div class="field"><label for="account-type">Type</label><select id="account-type" name="type">${['Cash', 'Bank', 'E-wallet'].map(type => `<option ${editing.type === type ? 'selected' : ''}>${esc(type)}</option>`).join('')}</select></div>
         <div class="field"><label for="account-opening">Opening balance (₱)</label><input id="account-opening" name="opening_balance" type="number" min="0" step="0.01" inputmode="decimal" required value="${esc(editing.opening_balance == null ? '0' : editing.opening_balance)}"></div>
       </div><div class="form-actions"><button class="btn btn-primary" type="submit">${editing.id ? 'Save account' : 'Add account'}</button></div></form></div></details>
-      <section class="grid card-grid">${cards || emptyState('No accounts added', 'Add your first cash, bank, or e-wallet account above.')}</section>`;
+      <section class="grid card-grid account-list">${cards || emptyState('No accounts added', 'Add your first cash, bank, or e-wallet account above.')}</section>`;
   }
 
   function renderIncome() {

@@ -125,6 +125,11 @@ function getAppData_() {
     card.balance_owed = summary.balance;
     card.available_credit = roundMoney_(Number(card.credit_limit) - summary.balance);
     card.utilization = Number(card.credit_limit) > 0 ? summary.balance / Number(card.credit_limit) * 100 : 0;
+    card.unlinked_activity_count = activities.filter(function (activity) {
+      return activity.card_id === card.id && !transactions.some(function (transaction) {
+        return activityMatchesTransaction_(activity, transaction);
+      });
+    }).length;
   });
   return {
     accounts: accounts,
@@ -278,6 +283,18 @@ function findActivityForTransaction_(transactionId) {
   return readRows_('CardActivities').filter(function (item) { return item.transaction_id === transactionId; })[0] || null;
 }
 
+function activityMatchesTransaction_(activity, transaction) {
+  return transaction.id === activity.transaction_id &&
+    transaction.card_id === activity.card_id &&
+    transaction.type === activity.type &&
+    roundMoney_(transaction.amount) === roundMoney_(activity.amount) &&
+    transaction.date === activity.date &&
+    transaction.account_id === activity.account_id &&
+    transaction.description === activity.description &&
+    transaction.category === activity.category &&
+    transaction.note === activity.note;
+}
+
 function syncActivity_(transaction) {
   const activity = findActivityForTransaction_(transaction.id);
   const cardType = transaction.type === 'Card Purchase' || transaction.type === 'Card Payment';
@@ -406,10 +423,10 @@ function calculateAccountBalance_(account, transactions) {
 
 function calculateCardBalance_(card, transactions) {
   let balance = Number(card.starting_balance_owed) || 0;
-  transactions.forEach(function (t) {
-    if (t.card_id !== card.id) return;
-    if (t.type === 'Card Purchase') balance += Number(t.amount) || 0;
-    if (t.type === 'Card Payment') balance -= Number(t.amount) || 0;
+  transactions.forEach(function (transaction) {
+    if (transaction.card_id !== card.id) return;
+    if (transaction.type === 'Card Purchase') balance += Number(transaction.amount) || 0;
+    if (transaction.type === 'Card Payment') balance -= Number(transaction.amount) || 0;
   });
   return { balance: roundMoney_(balance) };
 }

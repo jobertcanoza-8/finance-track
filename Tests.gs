@@ -3,6 +3,7 @@ function runFinanceTests() {
     ['account balance includes income, expenses, transfers and payments', testAccountBalanceCalculation_],
     ['transfer accounting moves value between accounts only', testTransferAccounting_],
     ['card purchase and payment accounting stay distinct', testCardAccounting_],
+    ['card history detects transaction mismatches', testCardActivityMatching_],
     ['PHP amounts round and format consistently', testPhpFormatting_],
     ['weekly, monthly and yearly periods use local calendar dates', testBudgetPeriodBoundaries_],
     ['database setup is idempotent and preserves existing rows', testDatabaseSetupIsIdempotent_],
@@ -51,6 +52,20 @@ function testCardAccounting_() {
   assertEqual_(calculateAccountBalance_({ id: 'ACC_A', opening_balance: 200 }, transactions), 170);
   const budget = { category: 'food', period: 'Monthly', limit_amount: 500 };
   assertEqual_(budgetSpending_(budget, transactions, '2026-03-15').spent, 80);
+}
+
+function testCardActivityMatching_() {
+  const transaction = {
+    id: 'TXN_A', card_id: 'CRD_A', type: 'Card Purchase', amount: 25,
+    date: '2026-03-03', account_id: '', description: 'Groceries', category: 'Food', note: ''
+  };
+  const activity = {
+    transaction_id: 'TXN_A', card_id: 'CRD_A', type: 'Card Purchase', amount: 25,
+    date: '2026-03-03', account_id: '', description: 'Groceries', category: 'Food', note: ''
+  };
+  assertEqual_(activityMatchesTransaction_(activity, transaction), true);
+  activity.amount = 30;
+  assertEqual_(activityMatchesTransaction_(activity, transaction), false);
 }
 
 function testPhpFormatting_() {

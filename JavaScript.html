@@ -1,6 +1,6 @@
 <script>
   'use strict';
-  const app = { data: null, activeTab: 'overview', editingTransaction: null, editingIncome: null, editingAccount: null, editingBudget: null, editingCard: null, movementFilters: null, dashboardPeriod: 'month', incomePeriod: 'month', bannerTimer: null };
+  const app = { data: null, activeTab: 'overview', editingTransaction: null, editingIncome: null, editingAccount: null, editingBudget: null, editingCard: null, movementFilters: null, dashboardPeriod: 'month', incomePeriod: 'month', bannerTimer: null, refreshInProgress: false };
   const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const byId = id => document.getElementById(id);
   const escapeHtml = value => String(value == null ? '' : value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -12,20 +12,37 @@
     document.addEventListener('submit', onSubmit);
     document.addEventListener('click', onAction);
     document.addEventListener('change', onChange);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && canAutoRefresh()) loadData(true);
+    });
     loadData();
+    window.setInterval(() => {
+      if (document.visibilityState === 'visible' && canAutoRefresh()) loadData(true);
+    }, 30000);
   });
 
-  function loadData() {
-    byId('loading').hidden = false;
+  function canAutoRefresh() {
+    const active = document.activeElement;
+    return !app.refreshInProgress &&
+      !document.querySelector('details[open]') &&
+      !(active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName));
+  }
+
+  function loadData(silent) {
+    if (app.refreshInProgress) return;
+    app.refreshInProgress = true;
+    if (!silent) byId('loading').hidden = false;
     google.script.run.withSuccessHandler(response => {
-      byId('loading').hidden = true;
+      app.refreshInProgress = false;
+      if (!silent) byId('loading').hidden = true;
       if (!response || !response.ok) return showError(response && response.error || 'Could not load your spreadsheet.');
       app.data = response.data;
       byId('today-label').textContent = formatDate(app.data.today);
-      clearBanner();
+      if (!silent) clearBanner();
       renderAll();
     }).withFailureHandler(error => {
-      byId('loading').hidden = true;
+      app.refreshInProgress = false;
+      if (!silent) byId('loading').hidden = true;
       showError(error && error.message || 'Could not connect to Apps Script. Check your deployment and permissions.');
     }).api('getData');
   }
@@ -329,14 +346,17 @@
     const cardTiles = app.data.cards.map(card => {
       const activity = app.data.activities.filter(item => item.card_id === card.id);
       const utilization = Math.max(0, Number(card.utilization));
+      const activityWarning = Number(card.unlinked_activity_count) > 0
+        ? `<p class="sync-warning">Card history and Transactions differ. The balance uses Transactions; use the app forms or link both rows by transaction ID to keep them in sync.</p>`
+        : '';
       return `<article class="entity-card"><div class="entity-title"><div><h3>${esc(card.nickname)}</h3><span class="entity-meta">${esc(card.issuer)} · •••• ${esc(card.last4)}</span></div><span class="pill ${utilization >= 80 ? 'amber' : 'red'}">${utilization.toFixed(1)}%</span></div>
         <div class="small">Current balance owed</div><div class="money">${peso(card.balance_owed)}</div><div class="entity-meta">${peso(card.available_credit)} available of ${peso(card.credit_limit)}</div>
         <div class="progress-track"><div class="progress-fill ${utilization >= 100 ? 'over' : utilization >= 80 ? 'warn' : ''}" style="width:${Math.min(100, utilization).toFixed(1)}%"></div></div>
-        <div class="entity-meta">${activity.length} activities · Starting owed ${peso(card.starting_balance_owed)}</div>
+        <div class="entity-meta">${activity.length} activities · Starting owed ${peso(card.starting_balance_owed)}</div>${activityWarning}
         <div class="entity-actions"><button class="btn btn-secondary" data-action="edit-card" data-id="${esc(card.id)}">Edit</button><button class="btn btn-danger" data-action="delete-card" data-id="${esc(card.id)}">Delete</button></div></article>`;
     }).join('');
     const history = app.data.activities.map(activity => `<tr><td>${esc(formatDate(activity.date))}</td><td><div class="movement-main">${esc(activity.description)}</div><div class="movement-sub">${esc(activity.type)} · ${esc(cardName(activity.card_id))}</div></td><td>${esc(activity.category)}</td><td>${activity.type === 'Card Payment' ? esc(accountName(activity.account_id)) : '—'}</td><td class="amount-cell">${activity.type === 'Card Purchase' ? '+' : '−'}${peso(activity.amount)}</td></tr>`).join('');
-    byId('cards').innerHTML = `${pageHead('Credit cards', 'Track card balances and activity without storing full card details.')}
+    byId('cards').innerHTML = `${pageHead('Credit cards', 'Balances are calculated from Transactions. CardActivities is the linked history; use the app forms or keep both tabs linked when editing by hand.')}
       <div class="grid kpi-grid"><article class="kpi"><div class="kpi-label">Total credit limit</div><div class="kpi-value">${peso(totalLimit)}</div><div class="kpi-detail">${app.data.cards.length} cards</div></article><article class="kpi"><div class="kpi-label">Total balance owed</div><div class="kpi-value">${peso(totalOwed)}</div><div class="kpi-detail">Purchases less payments</div></article><article class="kpi"><div class="kpi-label">Total available credit</div><div class="kpi-value">${peso(totalAvailable)}</div><div class="kpi-detail">Across all cards</div></article><article class="kpi"><div class="kpi-label">Portfolio utilization</div><div class="kpi-value">${totalUtilization.toFixed(1)}%</div><div class="kpi-detail">Owed / total credit limit</div></article></div>
       <details class="panel add-panel" id="card-details" ${editing.id ? 'open' : ''}><summary>${editing.id ? 'Edit credit card' : 'Add credit card'}</summary><div class="add-panel-content"><p class="small">Only store a nickname, issuer and last 4 digits. Never enter card numbers, CVV, PIN or bank credentials.</p>${editing.id ? '<button type="button" class="btn btn-quiet" data-action="cancel-card">Cancel edit</button>' : ''}
       <form id="card-form" data-id="${esc(editing.id || '')}"><div class="form-grid">
@@ -346,7 +366,7 @@
         <div class="field"><label for="card-limit">Credit limit (₱)</label><input id="card-limit" name="credit_limit" type="number" min="0.01" step="0.01" inputmode="decimal" required value="${esc(editing.credit_limit || '')}" placeholder="0.00"></div>
         <div class="field"><label for="card-starting">Starting balance owed (₱)</label><input id="card-starting" name="starting_balance_owed" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(editing.starting_balance_owed == null ? '0' : editing.starting_balance_owed)}"></div>
       </div><div class="form-actions"><button class="btn btn-primary" type="submit">${editing.id ? 'Save card' : 'Add card'}</button></div></form></div></details>
-      <section class="grid card-grid">${cardTiles || emptyState('No cards added', 'Add a credit card to track purchases, payments and available credit.')}</section>
+      <section class="grid card-grid credit-card-list">${cardTiles || emptyState('No cards added', 'Add a credit card to track purchases, payments and available credit.')}</section>
       <details class="panel add-panel" id="card-purchase-details"><summary>Add card purchase</summary><div class="add-panel-content"><p class="small">Counts as an expense and budget spending, but does not reduce account cash.</p>${cardActivityForm('Card Purchase')}</div></details>
       <details class="panel add-panel" id="card-payment-details"><summary>Add card payment</summary><div class="add-panel-content"><p class="small">Reduces the selected account balance and card debt, but is not a second expense.</p>${cardActivityForm('Card Payment')}</div></details>
       <section class="panel"><div class="section-head"><h2>Card activity history</h2></div>${history ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Activity</th><th>Category</th><th>Paid from</th><th class="amount-cell">Amount</th></tr></thead><tbody>${history}</tbody></table></div>` : emptyState('No card activity', 'Purchases and payments will appear here.')}</section>`;

@@ -31,6 +31,14 @@
   .card-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .panel,.kpi,.entity-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
   .panel{padding:21px;margin-bottom:18px}
+  .add-panel{padding:0;overflow:hidden}
+  .add-panel>summary{display:flex;align-items:center;min-height:56px;padding:12px 20px;list-style:none;cursor:pointer;font-weight:700;color:var(--ink);user-select:none}
+  .add-panel>summary::-webkit-details-marker{display:none}
+  .add-panel>summary::after{content:"+";margin-left:auto;color:var(--red);font-size:23px;font-weight:500;line-height:1}
+  .add-panel[open]>summary{border-bottom:1px solid var(--line)}
+  .add-panel[open]>summary::after{content:"−"}
+  .add-panel-content{padding:16px 20px 21px}
+  .add-panel-content>.small{margin-bottom:13px}
   .kpi{padding:18px 19px}
   .budget-totals{margin-bottom:18px}
   .budget-total .progress-track{margin:12px 0 7px}
@@ -103,7 +111,7 @@
     .page-head{align-items:flex-start;flex-direction:column;margin-bottom:17px}
     h1{font-size:24px}.kpi-grid{gap:10px}.kpi{padding:14px 13px;border-radius:12px}
     .kpi-value{font-size:19px}.kpi-label{font-size:12px}
-    .panel{padding:16px;border-radius:12px}.card-grid{grid-template-columns:1fr}
+    .panel{padding:16px;border-radius:12px}.add-panel{padding:0}.add-panel>summary{min-height:54px;padding:10px 16px}.add-panel-content{padding:14px 16px 17px}.card-grid{grid-template-columns:1fr}
     .form-grid{grid-template-columns:1fr;gap:11px}.field.full{grid-column:auto}
     input,select,textarea{font-size:16px;min-height:46px}
     .btn{min-height:46px}.form-actions .btn{flex:1}

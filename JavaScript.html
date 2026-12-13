@@ -212,13 +212,13 @@
         <div class="field"><label for="filter-to">To</label><input type="date" id="filter-to" name="to" value="${esc(filters.to)}"></div>
         <button class="btn btn-secondary" type="submit">Apply filters</button><button class="btn btn-quiet" type="button" data-action="clear-filters">Clear</button>
       </div></form>${movementTable(rows, true)}</section>
-      <section class="panel" id="movement-form-panel">${movementForm()}</section>`;
+      <details class="panel add-panel" id="movement-details"><summary>${app.editingTransaction ? 'Edit movement' : 'Add movement'}</summary><div id="movement-form-panel">${movementForm()}</div></details>`;
     toggleMovementFields();
   }
 
   function movementForm() {
     const transaction = app.editingTransaction || {};
-    return `<div class="section-head"><div><h2>${transaction.id ? 'Edit movement' : 'Add a movement'}</h2><p class="small">All amounts are recorded in PHP.</p></div>${transaction.id ? '<button class="btn btn-quiet" data-action="cancel-edit">Cancel edit</button>' : ''}</div>
+    return `<div class="section-head"><p class="small">All amounts are recorded in PHP.</p>${transaction.id ? '<button class="btn btn-quiet" data-action="cancel-edit">Cancel edit</button>' : ''}</div>
       <form id="movement-form" data-id="${esc(transaction.id || '')}"><div class="form-grid">
         <div class="field"><label for="movement-type">Movement type</label><select id="movement-type" name="type" required>${['Income', 'Expense', 'Transfer', 'Card Purchase', 'Card Payment'].map(type => `<option value="${esc(type)}" ${transaction.type === type ? 'selected' : ''}>${esc(type)}</option>`).join('')}</select></div>
         <div class="field"><label for="movement-date">Date</label><input id="movement-date" name="date" type="date" required value="${esc(transaction.date || app.data.today)}"></div>
@@ -259,12 +259,12 @@
   function accountManager() {
     const cards = app.data.accounts.map(account => `<article class="entity-card"><div class="entity-title"><div><h3>${esc(account.name)}</h3><span class="pill">${esc(account.type)}</span></div><span class="small">${esc(account.id)}</span></div><div class="small">Current balance</div><div class="money">${peso(account.balance)}</div><div class="entity-meta">Opening balance · ${peso(account.opening_balance)}</div><div class="entity-actions"><button class="btn btn-secondary" data-action="edit-account" data-id="${esc(account.id)}">Edit</button><button class="btn btn-danger" data-action="delete-account" data-id="${esc(account.id)}">Delete</button></div></article>`).join('');
     const editing = app.editingAccount || {};
-    return `<section class="panel" id="accounts-panel"><div class="section-head"><div><h2>Accounts</h2><p class="small">Cash, bank and e-wallet balances recalculate from your ledger. Account names must be unique.</p></div>${editing.id ? '<button class="btn btn-quiet" data-action="cancel-account">Cancel</button>' : ''}</div>
+    return `<details class="panel add-panel" id="accounts-panel" ${editing.id ? 'open' : ''}><summary>${editing.id ? 'Edit account' : 'Add account'}</summary><div class="add-panel-content"><p class="small">Cash, bank and e-wallet balances recalculate from your ledger. Account names must be unique.</p>${editing.id ? '<button type="button" class="btn btn-quiet" data-action="cancel-account">Cancel edit</button>' : ''}
       <form id="account-form" data-id="${esc(editing.id || '')}"><div class="form-grid">
         <div class="field"><label for="account-name">Account name</label><input id="account-name" name="name" maxlength="60" required value="${esc(editing.name || '')}" placeholder="e.g. BPI Savings"></div>
         <div class="field"><label for="account-type">Type</label><select id="account-type" name="type">${['Cash', 'Bank', 'E-wallet'].map(type => `<option ${editing.type === type ? 'selected' : ''}>${esc(type)}</option>`).join('')}</select></div>
         <div class="field"><label for="account-opening">Opening balance (₱)</label><input id="account-opening" name="opening_balance" type="number" min="0" step="0.01" inputmode="decimal" required value="${esc(editing.opening_balance == null ? '0' : editing.opening_balance)}"></div>
-      </div><div class="form-actions"><button class="btn btn-primary" type="submit">${editing.id ? 'Save account' : 'Add account'}</button></div></form></section>
+      </div><div class="form-actions"><button class="btn btn-primary" type="submit">${editing.id ? 'Save account' : 'Add account'}</button></div></form></div></details>
       <section class="grid card-grid">${cards || emptyState('No accounts added', 'Add your first cash, bank, or e-wallet account above.')}</section>`;
   }
 
@@ -289,7 +289,7 @@
     byId('income').innerHTML = `${pageHead('Income', 'Track pay, bonuses, incentives, business income, and any other source you name.')}
       <div class="filters"><div class="field" style="max-width:200px"><label for="income-period">Reporting period</label><select id="income-period"><option value="week">This week</option><option value="month">This month</option><option value="year">This year</option><option value="all">All time</option></select></div><span class="small">Income totals use the selected period.</span></div>
       <div class="grid kpi-grid"><article class="kpi"><div class="kpi-label">Total income</div><div class="kpi-value positive">${peso(total)}</div><div class="kpi-detail">${esc({ week: 'This week', month: 'This month', year: 'This year', all: 'All time' }[app.incomePeriod])}</div></article><article class="kpi"><div class="kpi-label">Income entries</div><div class="kpi-value">${entries.length}</div><div class="kpi-detail">Deposited to your accounts</div></article><article class="kpi"><div class="kpi-label">Income sources</div><div class="kpi-value">${Object.keys(sources).length}</div><div class="kpi-detail">Custom source names</div></article></div>
-      <section class="panel"><div class="section-head"><div><h2>${editing.id ? 'Edit income' : 'Add income'}</h2><p class="small">Enter any source name, such as 13th Month, Bonus, Project Incentive, or Business Income.</p></div>${editing.id ? '<button type="button" class="btn btn-quiet" data-action="cancel-income">Cancel edit</button>' : app.data.accounts.length ? '' : '<button type="button" class="btn btn-secondary" data-action="go-cashflow-accounts">Add an account first</button>'}</div>
+      <details class="panel add-panel" id="income-details" ${editing.id ? 'open' : ''}><summary>${editing.id ? 'Edit income' : 'Add income'}</summary><div class="add-panel-content"><p class="small">Enter any source name, such as 13th Month, Bonus, Project Incentive, or Business Income.</p>${editing.id ? '<button type="button" class="btn btn-quiet" data-action="cancel-income">Cancel edit</button>' : app.data.accounts.length ? '' : '<button type="button" class="btn btn-secondary" data-action="go-cashflow-accounts">Add an account first</button>'}
         <form id="income-form" data-id="${esc(editing.id || '')}"><div class="form-grid">
           <div class="field"><label for="income-source">Income source / name</label><input id="income-source" name="income_source" maxlength="60" required value="${esc(editing.category || '')}" placeholder="e.g. 13th Month, Bonus, Project Incentive"></div>
           <div class="field"><label for="income-description">Details</label><input id="income-description" name="description" maxlength="120" required value="${esc(editing.description || '')}" placeholder="e.g. December 2026 payout"></div>
@@ -297,8 +297,7 @@
           <div class="field"><label for="income-date">Date received</label><input id="income-date" name="date" type="date" required value="${esc(editing.date || app.data.today)}"></div>
           <div class="field"><label for="income-account">Deposit into account</label><select id="income-account" name="account_id" required>${accountOptions(editing.account_id || '')}</select></div>
           <div class="field full"><label for="income-note">Note <span class="muted">(optional)</span></label><textarea id="income-note" name="note" maxlength="500" placeholder="Add a note">${esc(editing.note || '')}</textarea></div>
-        </div><div class="form-actions"><button class="btn btn-primary" type="submit" ${app.data.accounts.length ? '' : 'disabled'}>${editing.id ? 'Save income' : 'Add income'}</button></div></form>
-      </section>
+        </div><div class="form-actions"><button class="btn btn-primary" type="submit" ${app.data.accounts.length ? '' : 'disabled'}>${editing.id ? 'Save income' : 'Add income'}</button></div></form></div></details>
       <div class="grid two-col"><section class="panel"><div class="section-head"><h2>Income by source</h2></div>${sourceRows || emptyState('No sources yet', 'Your custom income sources will appear here.')}</section>
       <section class="panel"><div class="section-head"><h2>Recent income</h2></div>${table}</section></div>`;
     byId('income-period').value = app.incomePeriod;
@@ -310,13 +309,13 @@
     const rows = app.data.budgets.map(budget => `<article class="entity-card"><div class="entity-title"><div><h3>${esc(budget.name)}</h3><span class="pill">${esc(budget.period)}</span></div><span class="small">${esc(budget.category)}</span></div>${budgetSummary(budget, false)}<div class="entity-actions"><button class="btn btn-secondary" data-action="edit-budget" data-id="${esc(budget.id)}">Edit</button><button class="btn btn-danger" data-action="delete-budget" data-id="${esc(budget.id)}">Delete</button></div></article>`).join('');
     byId('budgets').innerHTML = `${pageHead('Budgets', 'Track category spending by week, month or year. Card purchases count; card payments do not.')}
       ${budgetTotalsCards(app.data.budgets)}
-      <section class="panel"><div class="section-head"><div><h2>${editing.id ? 'Edit budget' : 'Create a budget'}</h2><p class="small">Category matching ignores capitalization and surrounding spaces.</p></div>${editing.id ? '<button class="btn btn-quiet" data-action="cancel-budget">Cancel</button>' : ''}</div>
+      <details class="panel add-panel" id="budget-details" ${editing.id ? 'open' : ''}><summary>${editing.id ? 'Edit budget' : 'Add budget'}</summary><div class="add-panel-content"><p class="small">Category matching ignores capitalization and surrounding spaces.</p>${editing.id ? '<button type="button" class="btn btn-quiet" data-action="cancel-budget">Cancel edit</button>' : ''}
       <form id="budget-form" data-id="${esc(editing.id || '')}"><div class="form-grid">
         <div class="field"><label for="budget-name">Budget name</label><input id="budget-name" name="name" maxlength="60" required value="${esc(editing.name || '')}" placeholder="e.g. Groceries"></div>
         <div class="field"><label for="budget-category">Expense category</label><input id="budget-category" name="category" maxlength="60" required value="${esc(editing.category || '')}" placeholder="e.g. Food"></div>
         <div class="field"><label for="budget-period">Period</label><select id="budget-period" name="period">${['Weekly', 'Monthly', 'Yearly'].map(period => `<option ${editing.period === period ? 'selected' : ''}>${esc(period)}</option>`).join('')}</select></div>
         <div class="field"><label for="budget-limit">Limit (₱)</label><input id="budget-limit" name="limit_amount" type="number" min="0.01" step="0.01" inputmode="decimal" required value="${esc(editing.limit_amount || '')}" placeholder="0.00"></div>
-      </div><div class="form-actions"><button class="btn btn-primary" type="submit">${editing.id ? 'Save budget' : 'Add budget'}</button></div></form></section>
+      </div><div class="form-actions"><button class="btn btn-primary" type="submit">${editing.id ? 'Save budget' : 'Add budget'}</button></div></form></div></details>
       <section class="grid card-grid">${rows || emptyState('No budgets yet', 'Create a budget above to see spending progress for the active period.')}</section>`;
   }
 
@@ -339,17 +338,17 @@
     const history = app.data.activities.map(activity => `<tr><td>${esc(formatDate(activity.date))}</td><td><div class="movement-main">${esc(activity.description)}</div><div class="movement-sub">${esc(activity.type)} · ${esc(cardName(activity.card_id))}</div></td><td>${esc(activity.category)}</td><td>${activity.type === 'Card Payment' ? esc(accountName(activity.account_id)) : '—'}</td><td class="amount-cell">${activity.type === 'Card Purchase' ? '+' : '−'}${peso(activity.amount)}</td></tr>`).join('');
     byId('cards').innerHTML = `${pageHead('Credit cards', 'Track card balances and activity without storing full card details.')}
       <div class="grid kpi-grid"><article class="kpi"><div class="kpi-label">Total credit limit</div><div class="kpi-value">${peso(totalLimit)}</div><div class="kpi-detail">${app.data.cards.length} cards</div></article><article class="kpi"><div class="kpi-label">Total balance owed</div><div class="kpi-value">${peso(totalOwed)}</div><div class="kpi-detail">Purchases less payments</div></article><article class="kpi"><div class="kpi-label">Total available credit</div><div class="kpi-value">${peso(totalAvailable)}</div><div class="kpi-detail">Across all cards</div></article><article class="kpi"><div class="kpi-label">Portfolio utilization</div><div class="kpi-value">${totalUtilization.toFixed(1)}%</div><div class="kpi-detail">Owed / total credit limit</div></article></div>
-      <section class="panel"><div class="section-head"><div><h2>${editing.id ? 'Edit a card' : 'Add a credit card'}</h2><p class="small">Only store a nickname, issuer and last 4 digits. Never enter card numbers, CVV, PIN or bank credentials.</p></div>${editing.id ? '<button class="btn btn-quiet" data-action="cancel-card">Cancel</button>' : ''}</div>
+      <details class="panel add-panel" id="card-details" ${editing.id ? 'open' : ''}><summary>${editing.id ? 'Edit credit card' : 'Add credit card'}</summary><div class="add-panel-content"><p class="small">Only store a nickname, issuer and last 4 digits. Never enter card numbers, CVV, PIN or bank credentials.</p>${editing.id ? '<button type="button" class="btn btn-quiet" data-action="cancel-card">Cancel edit</button>' : ''}
       <form id="card-form" data-id="${esc(editing.id || '')}"><div class="form-grid">
         <div class="field"><label for="card-nickname">Card nickname</label><input id="card-nickname" name="nickname" maxlength="60" required value="${esc(editing.nickname || '')}" placeholder="e.g. Everyday Visa"></div>
         <div class="field"><label for="card-issuer">Issuer</label><input id="card-issuer" name="issuer" maxlength="60" required value="${esc(editing.issuer || '')}" placeholder="e.g. BDO"></div>
         <div class="field"><label for="card-last4">Last 4 digits</label><input id="card-last4" name="last4" type="text" inputmode="numeric" pattern="\\d{4}" maxlength="4" required value="${esc(editing.last4 || '')}" placeholder="1234"></div>
         <div class="field"><label for="card-limit">Credit limit (₱)</label><input id="card-limit" name="credit_limit" type="number" min="0.01" step="0.01" inputmode="decimal" required value="${esc(editing.credit_limit || '')}" placeholder="0.00"></div>
         <div class="field"><label for="card-starting">Starting balance owed (₱)</label><input id="card-starting" name="starting_balance_owed" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(editing.starting_balance_owed == null ? '0' : editing.starting_balance_owed)}"></div>
-      </div><div class="form-actions"><button class="btn btn-primary" type="submit">${editing.id ? 'Save card' : 'Add card'}</button></div></form></section>
+      </div><div class="form-actions"><button class="btn btn-primary" type="submit">${editing.id ? 'Save card' : 'Add card'}</button></div></form></div></details>
       <section class="grid card-grid">${cardTiles || emptyState('No cards added', 'Add a credit card to track purchases, payments and available credit.')}</section>
-      <section class="panel"><div class="section-head"><div><h2>Card purchase</h2><p class="small">Counts as an expense and budget spending, but does not reduce account cash.</p></div></div>${cardActivityForm('Card Purchase')}</section>
-      <section class="panel"><div class="section-head"><div><h2>Card payment</h2><p class="small">Reduces the selected account balance and card debt, but is not a second expense.</p></div></div>${cardActivityForm('Card Payment')}</section>
+      <details class="panel add-panel" id="card-purchase-details"><summary>Add card purchase</summary><div class="add-panel-content"><p class="small">Counts as an expense and budget spending, but does not reduce account cash.</p>${cardActivityForm('Card Purchase')}</div></details>
+      <details class="panel add-panel" id="card-payment-details"><summary>Add card payment</summary><div class="add-panel-content"><p class="small">Reduces the selected account balance and card debt, but is not a second expense.</p>${cardActivityForm('Card Payment')}</div></details>
       <section class="panel"><div class="section-head"><h2>Card activity history</h2></div>${history ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Activity</th><th>Category</th><th>Paid from</th><th class="amount-cell">Amount</th></tr></thead><tbody>${history}</tbody></table></div>` : emptyState('No card activity', 'Purchases and payments will appear here.')}</section>`;
   }
 
@@ -468,22 +467,27 @@
       app.editingTransaction = null;
       showTab('cashflow');
       renderMovements();
+      byId('movement-details').open = true;
+      byId('movement-details').scrollIntoView({ behavior: 'smooth', block: 'start' });
       byId('movement-description').focus();
     } else if (action === 'new-income') {
       app.editingIncome = null;
       renderIncome();
       showTab('income');
+      byId('income-details').open = true;
+      byId('income-details').scrollIntoView({ behavior: 'smooth', block: 'start' });
       byId('income-source').focus();
     } else if (action === 'edit-income') {
       app.editingIncome = app.data.transactions.find(item => item.id === id);
       showTab('income');
       renderIncome();
-      byId('income-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      byId('income-details').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (action === 'cancel-income') {
       app.editingIncome = null;
       renderIncome();
     } else if (action === 'go-accounts' || action === 'go-cashflow-accounts') {
       showTab('cashflow');
+      byId('accounts-panel').open = true;
       byId('accounts-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (action === 'go-cashflow') showTab('cashflow');
     else if (action === 'go-budgets') showTab('budgets');
@@ -507,6 +511,7 @@
       app.editingTransaction = app.data.transactions.find(item => item.id === id);
       showTab('cashflow');
       renderMovements();
+      byId('movement-details').open = true;
       byId('movement-form-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (action === 'delete-transaction') {
       const row = app.data.transactions.find(item => item.id === id);
@@ -521,12 +526,14 @@
     } else if (action === 'edit-budget') {
       app.editingBudget = app.data.budgets.find(item => item.id === id);
       renderBudgets();
+      byId('budget-details').open = true;
       byId('budget-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (action === 'delete-budget') {
       confirmDelete('Delete this budget?', 'deleteBudget', { id }, button);
     } else if (action === 'edit-card') {
       app.editingCard = app.data.cards.find(item => item.id === id);
       renderCards();
+      byId('card-details').open = true;
       byId('card-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (action === 'delete-card') {
       confirmDelete('Delete this card? Cards with linked activity cannot be deleted.', 'deleteCard', { id }, button);

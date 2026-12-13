@@ -4,6 +4,7 @@ function runFinanceTests() {
     ['transfer accounting moves value between accounts only', testTransferAccounting_],
     ['card purchase and payment accounting stay distinct', testCardAccounting_],
     ['card history detects transaction mismatches', testCardActivityMatching_],
+    ['unlinked card history matches transaction details for safe linking', testUnlinkedCardActivityMatching_],
     ['PHP amounts round and format consistently', testPhpFormatting_],
     ['weekly, monthly and yearly periods use local calendar dates', testBudgetPeriodBoundaries_],
     ['database setup is idempotent and preserves existing rows', testDatabaseSetupIsIdempotent_],
@@ -65,6 +66,19 @@ function testCardActivityMatching_() {
   };
   assertEqual_(activityMatchesTransaction_(activity, transaction), true);
   activity.amount = 30;
+  assertEqual_(activityMatchesTransaction_(activity, transaction), false);
+}
+
+function testUnlinkedCardActivityMatching_() {
+  const transaction = {
+    id: 'TXN_A', card_id: 'CRD_A', type: 'Card Purchase', amount: 25,
+    date: '2026-03-03', account_id: '', description: 'Groceries', category: 'Food', note: ''
+  };
+  const activity = {
+    transaction_id: '', card_id: 'CRD_A', type: 'Card Purchase', amount: 25,
+    date: '2026-03-03', account_id: '', description: 'Groceries', category: 'Food', note: ''
+  };
+  assertEqual_(activityDetailsMatchTransaction_(activity, transaction), true);
   assertEqual_(activityMatchesTransaction_(activity, transaction), false);
 }
 

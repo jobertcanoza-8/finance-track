@@ -347,7 +347,7 @@
       const activity = app.data.activities.filter(item => item.card_id === card.id);
       const utilization = Math.max(0, Number(card.utilization));
       const activityWarning = Number(card.unlinked_activity_count) > 0
-        ? `<p class="sync-warning">Card history and Transactions differ. The balance uses Transactions; use the app forms or link both rows by transaction ID to keep them in sync.</p>`
+        ? `<div class="sync-warning"><p>Card history and Transactions differ. The balance uses Transactions; link/import the card history to sync totals and accounts.</p><button class="btn btn-secondary" data-action="sync-card-activities" data-id="${esc(card.id)}">Sync history</button></div>`
         : '';
       return `<article class="entity-card"><div class="entity-title"><div><h3>${esc(card.nickname)}</h3><span class="entity-meta">${esc(card.issuer)} · •••• ${esc(card.last4)}</span></div><span class="pill ${utilization >= 80 ? 'amber' : 'red'}">${utilization.toFixed(1)}%</span></div>
         <div class="small">Current balance owed</div><div class="money">${peso(card.balance_owed)}</div><div class="entity-meta">${peso(card.available_credit)} available of ${peso(card.credit_limit)}</div>
@@ -356,7 +356,7 @@
         <div class="entity-actions"><button class="btn btn-secondary" data-action="edit-card" data-id="${esc(card.id)}">Edit</button><button class="btn btn-danger" data-action="delete-card" data-id="${esc(card.id)}">Delete</button></div></article>`;
     }).join('');
     const history = app.data.activities.map(activity => `<tr><td>${esc(formatDate(activity.date))}</td><td><div class="movement-main">${esc(activity.description)}</div><div class="movement-sub">${esc(activity.type)} · ${esc(cardName(activity.card_id))}</div></td><td>${esc(activity.category)}</td><td>${activity.type === 'Card Payment' ? esc(accountName(activity.account_id)) : '—'}</td><td class="amount-cell">${activity.type === 'Card Purchase' ? '+' : '−'}${peso(activity.amount)}</td></tr>`).join('');
-    byId('cards').innerHTML = `${pageHead('Credit cards', 'Balances are calculated from Transactions. CardActivities is the linked history; use the app forms or keep both tabs linked when editing by hand.')}
+    byId('cards').innerHTML = `${pageHead('Credit cards', 'Balances are calculated from Transactions. Use Sync history to safely link or import manually entered card activity.')}
       <div class="grid kpi-grid"><article class="kpi"><div class="kpi-label">Total credit limit</div><div class="kpi-value">${peso(totalLimit)}</div><div class="kpi-detail">${app.data.cards.length} cards</div></article><article class="kpi"><div class="kpi-label">Total balance owed</div><div class="kpi-value">${peso(totalOwed)}</div><div class="kpi-detail">Purchases less payments</div></article><article class="kpi"><div class="kpi-label">Total available credit</div><div class="kpi-value">${peso(totalAvailable)}</div><div class="kpi-detail">Across all cards</div></article><article class="kpi"><div class="kpi-label">Portfolio utilization</div><div class="kpi-value">${totalUtilization.toFixed(1)}%</div><div class="kpi-detail">Owed / total credit limit</div></article></div>
       <details class="panel add-panel" id="card-details" ${editing.id ? 'open' : ''}><summary>${editing.id ? 'Edit credit card' : 'Add credit card'}</summary><div class="add-panel-content"><p class="small">Only store a nickname, issuer and last 4 digits. Never enter card numbers, CVV, PIN or bank credentials.</p>${editing.id ? '<button type="button" class="btn btn-quiet" data-action="cancel-card">Cancel edit</button>' : ''}
       <form id="card-form" data-id="${esc(editing.id || '')}"><div class="form-grid">
@@ -557,6 +557,8 @@
       byId('card-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (action === 'delete-card') {
       confirmDelete('Delete this card? Cards with linked activity cannot be deleted.', 'deleteCard', { id }, button);
+    } else if (action === 'sync-card-activities') {
+      syncCardActivities(button, id);
     } else if (action === 'initialize') {
       button.disabled = true;
       google.script.run.withSuccessHandler(response => {
@@ -571,6 +573,29 @@
         showError(error && error.message || 'Could not initialize the database.');
       }).api('setupDatabase');
     }
+  }
+
+  function syncCardActivities(button, cardId) {
+    const card = app.data.cards.find(item => item.id === cardId);
+    const name = card ? card.nickname : 'this card';
+    if (!window.confirm(`Link unlinked ${name} card history to Transactions? This will update the card balance, account balances for payments, and expense/budget totals. Payments need a valid source account.`)) return;
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Syncing…';
+    google.script.run.withSuccessHandler(response => {
+      button.disabled = false;
+      button.textContent = original;
+      if (!response || !response.ok) return showError(response && response.error || 'Could not sync card history.');
+      app.data = response.snapshot;
+      const imported = Number(response.data && response.data.imported) || 0;
+      const linked = Number(response.data && response.data.linked) || 0;
+      showSuccess(`Card history synced: ${imported} transaction${imported === 1 ? '' : 's'} added, ${linked} linked.`);
+      renderAll();
+    }).withFailureHandler(error => {
+      button.disabled = false;
+      button.textContent = original;
+      showError(error && error.message || 'Could not sync card history.');
+    }).api('syncCardActivities', { card_id: cardId });
   }
 
   function confirmDelete(message, action, payload, button) {

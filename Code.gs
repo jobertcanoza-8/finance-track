@@ -85,6 +85,7 @@ function dispatchMutation_(action, input) {
     case 'deleteAccount': return deleteAccount_(input);
     case 'saveTransaction': return saveTransaction_(input);
     case 'deleteTransaction': return deleteTransaction_(input);
+    case 'syncCardActivities': return syncCardActivities_(input);
     case 'saveBudget': return saveBudget_(input);
     case 'deleteBudget': return deleteRowById_('Budgets', input.id, 'budget');
     case 'saveCard': return saveCard_(input);
@@ -284,8 +285,11 @@ function findActivityForTransaction_(transactionId) {
 }
 
 function activityMatchesTransaction_(activity, transaction) {
-  return transaction.id === activity.transaction_id &&
-    transaction.card_id === activity.card_id &&
+  return transaction.id === activity.transaction_id && activityDetailsMatchTransaction_(activity, transaction);
+}
+
+function activityDetailsMatchTransaction_(activity, transaction) {
+  return transaction.card_id === activity.card_id &&
     transaction.type === activity.type &&
     roundMoney_(transaction.amount) === roundMoney_(activity.amount) &&
     transaction.date === activity.date &&
@@ -309,6 +313,116 @@ function syncActivity_(transaction) {
   };
   if (activity) writeRow_('CardActivities', SHEET_SCHEMAS.CardActivities, activity.id, fields, activity);
   else writeRow_('CardActivities', SHEET_SCHEMAS.CardActivities, newId_('ACT'), fields, null);
+}
+
+function syncCardActivities_(input) {
+  const card = validCard_(input.card_id);
+  const transactions = readRows_('Transactions');
+  const activities = readRows_('CardActivities').filter(function (activity) { return activity.card_id === card.id; });
+  const plans = [];
+  const reservedTransactionIds = {};
+  activities.forEach(function (activity) {
+    if (activity.transaction_id && transactions.some(function (transaction) {
+      return transaction.id === activity.transaction_id;
+    })) reservedTransactionIds[activity.transaction_id] = true;
+  });
+  activities.forEach(function (activity) {
+    const referenced = activity.transaction_id && transactions.filter(function (transaction) {
+      return transaction.id === activity.transaction_id;
+    })[0];
+    if (referenced) {
+      if (!activityMatchesTransaction_(activity, referenced)) {
+        throw new Error('Card activity ' + activity.id + ' links to a transaction with different details. Correct the existing Transactions row or its linked history first; nothing was changed.');
+      }
+      return;
+    }
+    const matches = transactions.filter(function (transaction) {
+      return activityDetailsMatchTransaction_(activity, transaction);
+    });
+    if (matches.length > 1 || (matches.length === 1 && reservedTransactionIds[matches[0].id])) {
+      throw new Error('Card activity ' + activity.id + ' has ambiguous matching transaction history. Make each row uniquely identifiable or link it by transaction ID; nothing was changed.');
+    }
+    const matching = matches[0];
+    if (matching) {
+      reservedTransactionIds[matching.id] = true;
+      plans.push({ activity: activity, transactionId: matching.id, createTransaction: false });
+      return;
+    }
+    if (activity.type !== 'Card Purchase' && activity.type !== 'Card Payment') {
+      throw new Error('Card activity ' + activity.id + ' must have type Card Purchase or Card Payment. Nothing was changed.');
+    }
+    if (!activity.description || !activity.category || !activity.date || !activity.amount) {
+      throw new Error('Card activity ' + activity.id + ' is missing a description, category, amount, or date. Nothing was changed.');
+    }
+    const fields = {
+      type: activity.type,
+      description: requiredText_(String(activity.description), 'Card activity description', 120),
+      amount: positiveMoney_(activity.amount, 'Card activity amount'),
+      category: requiredText_(String(activity.category), 'Card activity category', 60),
+      date: validDate_(activity.date),
+      account_id: activity.type === 'Card Payment' ? validAccount_(activity.account_id).id : '',
+      to_account_id: '',
+      card_id: card.id,
+      note: optionalText_(String(activity.note || ''), 'Card activity note', 500)
+    };
+    plans.push({ activity: activity, fields: fields, createTransaction: true });
+  });
+
+  const newTransactions = plans.filter(function (plan) { return plan.createTransaction; }).map(function (plan) {
+    return {
+      id: newId_('TXN'),
+      type: plan.fields.type,
+      card_id: plan.fields.card_id,
+      amount: plan.fields.amount
+    };
+  });
+  if (calculateCardBalance_(card, transactions.concat(newTransactions)).balance < 0) {
+    throw new Error('These card activities would make the card balance owed negative. Review payments before syncing. Nothing was changed.');
+  }
+
+  const createdTransactionIds = [];
+  const updatedActivities = [];
+  let linked = 0;
+  let imported = 0;
+  try {
+    plans.forEach(function (plan) {
+      let transactionId = plan.transactionId;
+      if (plan.createTransaction) {
+        transactionId = newTransactions[imported].id;
+        writeRow_('Transactions', SHEET_SCHEMAS.Transactions, transactionId, plan.fields, null);
+        createdTransactionIds.push(transactionId);
+        imported += 1;
+      }
+      if (!plan.activity.transaction_id || plan.activity.transaction_id !== transactionId) {
+        updatedActivities.push(plan.activity);
+        writeRow_('CardActivities', SHEET_SCHEMAS.CardActivities, plan.activity.id, {
+          transaction_id: transactionId
+        }, plan.activity);
+        linked += 1;
+      }
+    });
+  } catch (error) {
+    const rollbackErrors = [];
+    createdTransactionIds.forEach(function (id) {
+      try {
+        removeRecord_('Transactions', id);
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError.message);
+      }
+    });
+    updatedActivities.forEach(function (activity) {
+      try {
+        restoreRow_('CardActivities', activity.id, activity);
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError.message);
+      }
+    });
+    if (rollbackErrors.length) {
+      throw new Error('Could not sync card activity: ' + error.message + '. Rollback also failed: ' + rollbackErrors.join('; ') + '. Inspect Transactions and CardActivities before retrying.');
+    }
+    throw new Error('Could not sync card activity: ' + error.message + '. Changes were rolled back.');
+  }
+  return { linked: linked, imported: imported };
 }
 
 function rollbackTransactionMutation_(transactionId, previousTransaction, previousActivity, cause, operation) {

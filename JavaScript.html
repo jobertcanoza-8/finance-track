@@ -1,6 +1,6 @@
 <script>
   'use strict';
-  const app = { data: null, activeTab: 'overview', editingTransaction: null, movementFilters: null, dashboardPeriod: 'month', bannerTimer: null };
+  const app = { data: null, activeTab: 'overview', editingTransaction: null, editingIncome: null, editingAccount: null, editingBudget: null, editingCard: null, movementFilters: null, dashboardPeriod: 'month', incomePeriod: 'month', bannerTimer: null };
   const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const byId = id => document.getElementById(id);
   const escapeHtml = value => String(value == null ? '' : value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -39,7 +39,7 @@
   function renderAll() {
     renderOverview();
     renderMovements();
-    renderAccounts();
+    renderIncome();
     renderBudgets();
     renderCards();
     showTab(app.activeTab);
@@ -103,14 +103,14 @@
     ];
     const accountRows = app.data.accounts.slice(0, 6).map(account => `<div class="account-row"><div><div class="account-name">${esc(account.name)}</div><div class="account-kind">${esc(account.type)}</div></div><div class="money">${peso(account.balance)}</div></div>`).join('');
     const budgetRows = app.data.budgets.slice(0, 5).map(budget => budgetSummary(budget)).join('');
-    byId('overview').innerHTML = `${pageHead('Your money, in focus', 'A clear picture of your PHP finances.', '<button class="btn btn-primary" data-action="new-movement">+ Add movement</button>')}
+    byId('overview').innerHTML = `${pageHead('Your money, in focus', 'A clear picture of your PHP finances.', '<button class="btn btn-primary" data-action="new-income">+ Add income</button>')}
       <div class="filters"><div class="field" style="max-width:180px"><label for="overview-period">Reporting period</label><select id="overview-period"><option value="week">This week</option><option value="month">This month</option><option value="year">This year</option><option value="all">All time</option></select></div><span class="small">Dates follow ${esc(app.data.timezone)} spreadsheet time.</span></div>
       <div class="grid kpi-grid">${kpis.map((item, index) => `<article class="kpi"><div class="kpi-label">${esc(item[0])}</div><div class="kpi-value ${index === 3 ? (net < 0 ? 'negative' : 'positive') : ''}">${esc(item[1])}</div><div class="kpi-detail">${esc(item[2])}</div></article>`).join('')}</div>
       <div class="grid two-col">
-        <section class="panel"><div class="section-head"><h2>Accounts</h2><button class="btn btn-quiet" data-action="go-accounts">Manage</button></div>${accountRows || emptyState('No accounts yet', 'Add an account to start tracking balances.')}</section>
+        <section class="panel"><div class="section-head"><h2>Accounts</h2><button class="btn btn-quiet" data-action="go-cashflow-accounts">Manage</button></div>${accountRows || emptyState('No accounts yet', 'Add an account to start tracking balances.')}</section>
         <section class="panel"><div class="section-head"><h2>Budget pulse</h2><button class="btn btn-quiet" data-action="go-budgets">All budgets</button></div>${budgetRows || emptyState('No budgets yet', 'Create a category budget to keep spending on track.')}</section>
       </div>
-      <section class="panel"><div class="section-head"><h2>Recent movements</h2><button class="btn btn-quiet" data-action="go-movements">View all</button></div>${movementTable(app.data.transactions.slice(0, 6), false)}</section>`;
+      <section class="panel"><div class="section-head"><h2>Recent activity</h2><button class="btn btn-quiet" data-action="go-cashflow">View all</button></div>${movementTable(app.data.transactions.slice(0, 6), false)}</section>`;
     byId('overview-period').value = app.dashboardPeriod;
   }
 
@@ -202,7 +202,8 @@
       (!filters.from || item.date >= filters.from) && (!filters.to || item.date <= filters.to) &&
       (!filters.search || `${item.description} ${item.note} ${item.category} ${accountOrCard(item)}`.toLowerCase().includes(filters.search.toLowerCase())));
     const categories = [...new Set(app.data.transactions.map(item => item.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-    byId('movements').innerHTML = `${pageHead('Movements', 'Income, expenses, transfers and card activity.', '<button class="btn btn-primary" data-action="new-movement">+ Add movement</button>')}
+    byId('cashflow').innerHTML = `${pageHead('Cash Flow', 'Manage your accounts and review income, expenses, transfers, and card activity.', '<button class="btn btn-primary" data-action="new-movement">+ Add movement</button>')}
+      ${accountManager()}
       <section class="panel"><form id="movement-filter-form"><div class="filters">
         <div class="field"><label for="filter-search">Search</label><input id="filter-search" name="search" value="${esc(filters.search)}" placeholder="Description, account, note"></div>
         <div class="field"><label for="filter-type">Type</label><select id="filter-type" name="type"><option value="">All types</option>${['Income', 'Expense', 'Transfer', 'Card Purchase', 'Card Payment'].map(type => `<option ${filters.type === type ? 'selected' : ''}>${esc(type)}</option>`).join('')}</select></div>
@@ -255,18 +256,52 @@
     if (type === 'Card Payment' && (!category.value || category.value === 'Card Payment')) category.value = 'Card Payment';
   }
 
-  function renderAccounts() {
-    if (!app.data) return;
+  function accountManager() {
     const cards = app.data.accounts.map(account => `<article class="entity-card"><div class="entity-title"><div><h3>${esc(account.name)}</h3><span class="pill">${esc(account.type)}</span></div><span class="small">${esc(account.id)}</span></div><div class="small">Current balance</div><div class="money">${peso(account.balance)}</div><div class="entity-meta">Opening balance · ${peso(account.opening_balance)}</div><div class="entity-actions"><button class="btn btn-secondary" data-action="edit-account" data-id="${esc(account.id)}">Edit</button><button class="btn btn-danger" data-action="delete-account" data-id="${esc(account.id)}">Delete</button></div></article>`).join('');
     const editing = app.editingAccount || {};
-    byId('accounts').innerHTML = `${pageHead('Accounts', 'Cash, bank and e-wallet balances recalculate from your ledger.')}
-      <section class="panel"><div class="section-head"><div><h2>${editing.id ? 'Edit account' : 'Add an account'}</h2><p class="small">Account names must be unique. Opening balance can be zero.</p></div>${editing.id ? '<button class="btn btn-quiet" data-action="cancel-account">Cancel</button>' : ''}</div>
+    return `<section class="panel" id="accounts-panel"><div class="section-head"><div><h2>Accounts</h2><p class="small">Cash, bank and e-wallet balances recalculate from your ledger. Account names must be unique.</p></div>${editing.id ? '<button class="btn btn-quiet" data-action="cancel-account">Cancel</button>' : ''}</div>
       <form id="account-form" data-id="${esc(editing.id || '')}"><div class="form-grid">
         <div class="field"><label for="account-name">Account name</label><input id="account-name" name="name" maxlength="60" required value="${esc(editing.name || '')}" placeholder="e.g. BPI Savings"></div>
         <div class="field"><label for="account-type">Type</label><select id="account-type" name="type">${['Cash', 'Bank', 'E-wallet'].map(type => `<option ${editing.type === type ? 'selected' : ''}>${esc(type)}</option>`).join('')}</select></div>
         <div class="field"><label for="account-opening">Opening balance (₱)</label><input id="account-opening" name="opening_balance" type="number" min="0" step="0.01" inputmode="decimal" required value="${esc(editing.opening_balance == null ? '0' : editing.opening_balance)}"></div>
       </div><div class="form-actions"><button class="btn btn-primary" type="submit">${editing.id ? 'Save account' : 'Add account'}</button></div></form></section>
       <section class="grid card-grid">${cards || emptyState('No accounts added', 'Add your first cash, bank, or e-wallet account above.')}</section>`;
+  }
+
+  function renderIncome() {
+    if (!app.data) return;
+    const editing = app.editingIncome || {};
+    const range = periodRange(app.incomePeriod);
+    const entries = app.data.transactions
+      .filter(item => item.type === 'Income' && inRange(item.date, range))
+      .sort((a, b) => b.date.localeCompare(a.date));
+    const total = entries.reduce((sum, item) => sum + Number(item.amount), 0);
+    const sources = entries.reduce((result, item) => {
+      const source = item.category.trim();
+      result[source] = (result[source] || 0) + Number(item.amount);
+      return result;
+    }, Object.create(null));
+    const sourceRows = Object.entries(sources)
+      .sort((a, b) => b[1] - a[1])
+      .map(([source, amount]) => `<div class="account-row"><div class="account-name">${esc(source)}</div><div class="money positive">${peso(amount)}</div></div>`)
+      .join('');
+    const table = entries.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Income source</th><th>Details</th><th>Deposited to</th><th class="amount-cell">Amount</th><th></th></tr></thead><tbody>${entries.map(item => `<tr><td>${esc(formatDate(item.date))}</td><td class="movement-main">${esc(item.category)}</td><td>${esc(item.description)}${item.note ? `<div class="movement-sub">${esc(item.note)}</div>` : ''}</td><td>${esc(accountName(item.account_id))}</td><td class="amount-cell positive">+${peso(item.amount)}</td><td><div class="table-actions"><button class="btn btn-quiet" data-action="edit-income" data-id="${esc(item.id)}">Edit</button><button class="btn btn-quiet" data-action="delete-transaction" data-id="${esc(item.id)}">Delete</button></div></td></tr>`).join('')}</tbody></table></div>` : emptyState('No income recorded for this period', 'Add an income entry with any source name you choose.');
+    byId('income').innerHTML = `${pageHead('Income', 'Track pay, bonuses, incentives, business income, and any other source you name.')}
+      <div class="filters"><div class="field" style="max-width:200px"><label for="income-period">Reporting period</label><select id="income-period"><option value="week">This week</option><option value="month">This month</option><option value="year">This year</option><option value="all">All time</option></select></div><span class="small">Income totals use the selected period.</span></div>
+      <div class="grid kpi-grid"><article class="kpi"><div class="kpi-label">Total income</div><div class="kpi-value positive">${peso(total)}</div><div class="kpi-detail">${esc({ week: 'This week', month: 'This month', year: 'This year', all: 'All time' }[app.incomePeriod])}</div></article><article class="kpi"><div class="kpi-label">Income entries</div><div class="kpi-value">${entries.length}</div><div class="kpi-detail">Deposited to your accounts</div></article><article class="kpi"><div class="kpi-label">Income sources</div><div class="kpi-value">${Object.keys(sources).length}</div><div class="kpi-detail">Custom source names</div></article></div>
+      <section class="panel"><div class="section-head"><div><h2>${editing.id ? 'Edit income' : 'Add income'}</h2><p class="small">Enter any source name, such as 13th Month, Bonus, Project Incentive, or Business Income.</p></div>${editing.id ? '<button type="button" class="btn btn-quiet" data-action="cancel-income">Cancel edit</button>' : app.data.accounts.length ? '' : '<button type="button" class="btn btn-secondary" data-action="go-cashflow-accounts">Add an account first</button>'}</div>
+        <form id="income-form" data-id="${esc(editing.id || '')}"><div class="form-grid">
+          <div class="field"><label for="income-source">Income source / name</label><input id="income-source" name="income_source" maxlength="60" required value="${esc(editing.category || '')}" placeholder="e.g. 13th Month, Bonus, Project Incentive"></div>
+          <div class="field"><label for="income-description">Details</label><input id="income-description" name="description" maxlength="120" required value="${esc(editing.description || '')}" placeholder="e.g. December 2026 payout"></div>
+          <div class="field"><label for="income-amount">Amount (₱)</label><input id="income-amount" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required value="${esc(editing.amount || '')}" placeholder="0.00"></div>
+          <div class="field"><label for="income-date">Date received</label><input id="income-date" name="date" type="date" required value="${esc(editing.date || app.data.today)}"></div>
+          <div class="field"><label for="income-account">Deposit into account</label><select id="income-account" name="account_id" required>${accountOptions(editing.account_id || '')}</select></div>
+          <div class="field full"><label for="income-note">Note <span class="muted">(optional)</span></label><textarea id="income-note" name="note" maxlength="500" placeholder="Add a note">${esc(editing.note || '')}</textarea></div>
+        </div><div class="form-actions"><button class="btn btn-primary" type="submit" ${app.data.accounts.length ? '' : 'disabled'}>${editing.id ? 'Save income' : 'Add income'}</button></div></form>
+      </section>
+      <div class="grid two-col"><section class="panel"><div class="section-head"><h2>Income by source</h2></div>${sourceRows || emptyState('No sources yet', 'Your custom income sources will appear here.')}</section>
+      <section class="panel"><div class="section-head"><h2>Recent income</h2></div>${table}</section></div>`;
+    byId('income-period').value = app.incomePeriod;
   }
 
   function renderBudgets() {
@@ -338,15 +373,30 @@
       renderOverview();
       showTab('overview');
     }
+    if (event.target.id === 'income-period') {
+      app.incomePeriod = event.target.value;
+      renderIncome();
+      showTab('income');
+    }
   }
 
   function onSubmit(event) {
     const form = event.target;
+    if (form.id === 'income-form') {
+      event.preventDefault();
+      const data = Object.fromEntries(new FormData(form).entries());
+      data.type = 'Income';
+      data.category = data.income_source;
+      data.id = form.dataset.id || undefined;
+      delete data.income_source;
+      submitForm(form, 'saveTransaction', data);
+      return;
+    }
     if (form.id === 'movement-filter-form') {
       event.preventDefault();
       app.movementFilters = Object.fromEntries(new FormData(form).entries());
       renderMovements();
-      showTab('movements');
+      showTab('cashflow');
       return;
     }
     const handlers = {
@@ -382,6 +432,7 @@
       if (!response || !response.ok) return showError(response && response.error || 'Could not save your changes.');
       app.data = response.snapshot;
       app.editingTransaction = app.editingAccount = app.editingBudget = app.editingCard = null;
+      app.editingIncome = null;
       showSuccess('Saved successfully.');
       renderAll();
     }).withFailureHandler(error => {
@@ -415,12 +466,28 @@
     const id = button.dataset.id;
     if (action === 'new-movement') {
       app.editingTransaction = null;
-      showTab('movements');
+      showTab('cashflow');
       renderMovements();
       byId('movement-description').focus();
-    } else if (action === 'go-accounts') showTab('accounts');
+    } else if (action === 'new-income') {
+      app.editingIncome = null;
+      renderIncome();
+      showTab('income');
+      byId('income-source').focus();
+    } else if (action === 'edit-income') {
+      app.editingIncome = app.data.transactions.find(item => item.id === id);
+      showTab('income');
+      renderIncome();
+      byId('income-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (action === 'cancel-income') {
+      app.editingIncome = null;
+      renderIncome();
+    } else if (action === 'go-accounts' || action === 'go-cashflow-accounts') {
+      showTab('cashflow');
+      byId('accounts-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (action === 'go-cashflow') showTab('cashflow');
     else if (action === 'go-budgets') showTab('budgets');
-    else if (action === 'go-movements') showTab('movements');
+    else if (action === 'go-movements') showTab('cashflow');
     else if (action === 'clear-filters') {
       app.movementFilters = null;
       renderMovements();
@@ -429,7 +496,7 @@
       renderMovements();
     } else if (action === 'cancel-account') {
       app.editingAccount = null;
-      renderAccounts();
+      renderMovements();
     } else if (action === 'cancel-budget') {
       app.editingBudget = null;
       renderBudgets();
@@ -438,7 +505,7 @@
       renderCards();
     } else if (action === 'edit-transaction') {
       app.editingTransaction = app.data.transactions.find(item => item.id === id);
-      showTab('movements');
+      showTab('cashflow');
       renderMovements();
       byId('movement-form-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (action === 'delete-transaction') {
@@ -446,7 +513,8 @@
       confirmDelete(`Delete “${row ? row.description : 'this movement'}”? This will update account and card balances.`, 'deleteTransaction', { id }, button);
     } else if (action === 'edit-account') {
       app.editingAccount = app.data.accounts.find(item => item.id === id);
-      renderAccounts();
+      showTab('cashflow');
+      renderMovements();
       byId('account-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (action === 'delete-account') {
       confirmDelete('Delete this account? Accounts with linked movement history cannot be deleted.', 'deleteAccount', { id }, button);

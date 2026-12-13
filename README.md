@@ -2,10 +2,13 @@
 
 A private, responsive PHP finance tracker built with Google Apps Script and a bound Google Sheet. Google Sheets is the app's only database. The app records cash, bank and e-wallet accounts; income, expenses and transfers; weekly, monthly and yearly budgets; and credit-card purchases and payments.
 
+The app's **Cash Flow** section combines account management with the full movement ledger. The separate **Income** section records any user-named income source (for example 13th month, bonus, project incentive, or business income), deposits it to an account, and summarizes income by source and reporting period.
+
 ## What it tracks
 
 - **PHP only:** amounts use Philippine Peso (`₱`) and `en-PH` formatting. The Apps Script manifest defaults to `Asia/Manila`; database setup synchronizes the spreadsheet timezone with the script timezone, and all reporting periods use that timezone's local calendar date.
-- **Accounts and ledger:** multiple uniquely named cash, bank and e-wallet accounts, non-negative opening balances, searchable and editable movements, and balances derived from the transaction ledger.
+- **Cash Flow:** multiple uniquely named cash, bank and e-wallet accounts, non-negative opening balances, searchable and editable movements, and balances derived from the transaction ledger.
+- **Income:** customizable source names, income details, amount, date received, deposit account and optional note, with totals by week, month, year or all time and a source breakdown.
 - **Budgets:** user-defined category budgets, case-insensitive trimmed category matching, weekly (Monday–Sunday), monthly, and yearly periods. Cash expenses and card purchases count as spending; card payments do not.
 - **Credit cards:** nickname, issuer and last four digits only; credit limits, starting owed balances, available credit, utilization and complete card-activity history. A purchase increases card debt and expenses without changing cash. A payment reduces card debt and the selected account balance without creating another expense.
 - **Private by default:** the manifest sets web-app access to **Only myself** and execution to **Me**. Never share a deployed URL or change its access setting unless you intentionally want to share your financial data.
@@ -81,7 +84,7 @@ Keep `.clasprc.json` and any OAuth/token files private. `.gitignore` excludes co
 
 ## Data model and safety
 
-All five tabs use the exact column order defined in `Code.gs`. IDs are stable prefixed IDs (`ACC_`, `TXN_`, `BDG_`, `CRD_`, `ACT_`); records contain ISO timestamps, and transaction/card-activity dates use `YYYY-MM-DD`.
+All five tabs use the exact column order defined in `Code.gs`. IDs are stable prefixed IDs (`ACC_`, `TXN_`, `BDG_`, `CRD_`, `ACT_`); records contain ISO timestamps, and transaction/card-activity dates use `YYYY-MM-DD`. An income source's custom name is stored in the transaction category field, so it uses the existing ledger and does not require another sheet.
 
 Every mutating backend request takes the Apps Script script lock. Transactions are the authoritative ledger; card purchase/payment activity is mirrored into `CardActivities` under the same lock. Account balances and card owed balances are calculated from opening/starting balances and ledger entries; editing or deleting a movement therefore recalculates those values. An account with linked movements or a card with activity cannot be deleted until its history is removed or reassigned. This safeguard preserves ledger references.
 

@@ -1,0 +1,35 @@
+# Apps Script authentication and local credentials
+.clasprc.json
+.clasprc
+.clasp-token
+*.token
+*.token.json
+token.json
+credentials.json
+credentials*.json
+oauth*.json
+.oauth*
+*oauth*token*.json
+
+# Personal finance exports and local backups
+*.csv
+*.tsv
+*.xls
+*.xlsx
+*.xlsm
+*.ods
+*.ofx
+*.qfx
+*.qif
+*.mt940
+*.gpg
+*.pdf
+finance-backup*
+finance-export*
+personal-finance-export*
+transactions-export*
+bank-statement*
+
+# Local editor / operating-system files
+.DS_Store
+Thumbs.db

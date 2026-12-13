@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <base target="_top">
+    <meta charset="utf-8">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Pera">
+    <meta name="theme-color" content="#a9162c">
+    <meta name="format-detection" content="telephone=no">
+    <title>Pera — Personal Finance</title>
+    <?!= include('Stylesheet'); ?>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Pera home"><span class="brand-mark">₱</span><span>Pera</span></a>
+        <div class="topbar-meta"><span id="today-label"></span><span class="currency-badge">PHP · en-PH</span></div>
+      </header>
+      <nav class="tabs" aria-label="Main navigation">
+        <button class="tab active" data-tab="overview">Overview</button>
+        <button class="tab" data-tab="movements">Movements</button>
+        <button class="tab" data-tab="accounts">Accounts</button>
+        <button class="tab" data-tab="budgets">Budgets</button>
+        <button class="tab" data-tab="cards">Credit Cards</button>
+      </nav>
+      <main>
+        <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
+        <div id="loading" class="loading-panel">Connecting to your spreadsheet…</div>
+        <section id="overview" class="view" hidden></section>
+        <section id="movements" class="view" hidden></section>
+        <section id="accounts" class="view" hidden></section>
+        <section id="budgets" class="view" hidden></section>
+        <section id="cards" class="view" hidden></section>
+      </main>
+      <footer>Private by design · Your data stays in your Google Sheet · PHP (₱)</footer>
+    </div>
+    <?!= include('JavaScript'); ?>
+  </body>
+</html>

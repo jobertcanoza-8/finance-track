@@ -1,0 +1,501 @@
+<script>
+  'use strict';
+  const app = { data: null, activeTab: 'overview', editingTransaction: null, movementFilters: null, dashboardPeriod: 'month', bannerTimer: null };
+  const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const byId = id => document.getElementById(id);
+  const escapeHtml = value => String(value == null ? '' : value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+  const esc = escapeHtml;
+  const peso = value => money.format(Number(value) || 0);
+
+  document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => showTab(button.dataset.tab)));
+    document.addEventListener('submit', onSubmit);
+    document.addEventListener('click', onAction);
+    document.addEventListener('change', onChange);
+    loadData();
+  });
+
+  function loadData() {
+    byId('loading').hidden = false;
+    google.script.run.withSuccessHandler(response => {
+      byId('loading').hidden = true;
+      if (!response || !response.ok) return showError(response && response.error || 'Could not load your spreadsheet.');
+      app.data = response.data;
+      byId('today-label').textContent = formatDate(app.data.today);
+      clearBanner();
+      renderAll();
+    }).withFailureHandler(error => {
+      byId('loading').hidden = true;
+      showError(error && error.message || 'Could not connect to Apps Script. Check your deployment and permissions.');
+    }).api('getData');
+  }
+
+  function showTab(tab) {
+    app.activeTab = tab;
+    document.querySelectorAll('.tab').forEach(button => button.classList.toggle('active', button.dataset.tab === tab));
+    document.querySelectorAll('.view').forEach(view => { view.hidden = view.id !== tab; });
+  }
+
+  function renderAll() {
+    renderOverview();
+    renderMovements();
+    renderAccounts();
+    renderBudgets();
+    renderCards();
+    showTab(app.activeTab);
+  }
+
+  function pageHead(title, description, button) {
+    return `<div class="page-head"><div><h1>${esc(title)}</h1><p class="subtle">${esc(description)}</p></div>${button || ''}</div>`;
+  }
+
+  function emptyState(title, message) {
+    return `<div class="empty-state"><div class="empty-icon">₱</div><strong>${esc(title)}</strong><span>${esc(message)}</span></div>`;
+  }
+
+  function formatDate(date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return esc(date || '');
+    const [year, month, day] = date.split('-').map(Number);
+    return new Intl.DateTimeFormat('en-PH', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, month - 1, day)));
+  }
+
+  function periodRange(period) {
+    const [year, month, day] = app.data.today.split('-').map(Number);
+    const today = new Date(Date.UTC(year, month - 1, day));
+    if (period === 'all') return { start: '', end: '' };
+    if (period === 'year') return { start: `${year}-01-01`, end: `${year}-12-31` };
+    const monthStart = new Date(Date.UTC(year, month - 1, 1));
+    const monthEnd = new Date(Date.UTC(year, month, 0));
+    if (period === 'month') return { start: monthStart.toISOString().slice(0, 10), end: monthEnd.toISOString().slice(0, 10) };
+    const dayOfWeek = (today.getUTCDay() + 6) % 7;
+    today.setUTCDate(today.getUTCDate() - dayOfWeek);
+    const start = today.toISOString().slice(0, 10);
+    today.setUTCDate(today.getUTCDate() + 6);
+    return { start, end: today.toISOString().slice(0, 10) };
+  }
+
+  function inRange(date, range) {
+    return (!range.start || date >= range.start) && (!range.end || date <= range.end);
+  }
+
+  function calculatePeriodTotals(items) {
+    const income = items.filter(item => item.type === 'Income').reduce((sum, item) => sum + Number(item.amount), 0);
+    const expenses = items.filter(item => item.type === 'Expense' || item.type === 'Card Purchase').reduce((sum, item) => sum + Number(item.amount), 0);
+    const cashOutflows = items.filter(item => item.type === 'Expense' || item.type === 'Card Payment').reduce((sum, item) => sum + Number(item.amount), 0);
+    return { income, expenses, netCashFlow: income - cashOutflows };
+  }
+
+  function renderOverview() {
+    if (!app.data) return;
+    const range = periodRange(app.dashboardPeriod);
+    const items = app.data.transactions.filter(item => inRange(item.date, range));
+    const totals = calculatePeriodTotals(items);
+    const income = totals.income;
+    const expenses = totals.expenses;
+    const net = totals.netCashFlow;
+    const total = app.data.accounts.reduce((sum, account) => sum + Number(account.balance), 0);
+    const label = { week: 'This week', month: 'This month', year: 'This year', all: 'All time' }[app.dashboardPeriod];
+    const kpis = [
+      ['Cash & bank balance', peso(total), `${app.data.accounts.length} accounts · current balances`],
+      ['Income', peso(income), `${label} · including all sources`],
+      ['Expenses', peso(expenses), `${label} · includes card purchases`],
+      ['Net cash flow', peso(net), `${label} · income less cash expenses and card payments`]
+    ];
+    const accountRows = app.data.accounts.slice(0, 6).map(account => `<div class="account-row"><div><div class="account-name">${esc(account.name)}</div><div class="account-kind">${esc(account.type)}</div></div><div class="money">${peso(account.balance)}</div></div>`).join('');
+    const budgetRows = app.data.budgets.slice(0, 5).map(budget => budgetSummary(budget)).join('');
+    byId('overview').innerHTML = `${pageHead('Your money, in focus', 'A clear picture of your PHP finances.', '<button class="btn btn-primary" data-action="new-movement">+ Add movement</button>')}
+      <div class="filters"><div class="field" style="max-width:180px"><label for="overview-period">Reporting period</label><select id="overview-period"><option value="week">This week</option><option value="month">This month</option><option value="year">This year</option><option value="all">All time</option></select></div><span class="small">Dates follow ${esc(app.data.timezone)} spreadsheet time.</span></div>
+      <div class="grid kpi-grid">${kpis.map((item, index) => `<article class="kpi"><div class="kpi-label">${esc(item[0])}</div><div class="kpi-value ${index === 3 ? (net < 0 ? 'negative' : 'positive') : ''}">${esc(item[1])}</div><div class="kpi-detail">${esc(item[2])}</div></article>`).join('')}</div>
+      <div class="grid two-col">
+        <section class="panel"><div class="section-head"><h2>Accounts</h2><button class="btn btn-quiet" data-action="go-accounts">Manage</button></div>${accountRows || emptyState('No accounts yet', 'Add an account to start tracking balances.')}</section>
+        <section class="panel"><div class="section-head"><h2>Budget pulse</h2><button class="btn btn-quiet" data-action="go-budgets">All budgets</button></div>${budgetRows || emptyState('No budgets yet', 'Create a category budget to keep spending on track.')}</section>
+      </div>
+      <section class="panel"><div class="section-head"><h2>Recent movements</h2><button class="btn btn-quiet" data-action="go-movements">View all</button></div>${movementTable(app.data.transactions.slice(0, 6), false)}</section>`;
+    byId('overview-period').value = app.dashboardPeriod;
+  }
+
+  function budgetSummary(budget) {
+    const stats = budgetStats(budget);
+    const pct = Math.min(100, Math.max(0, stats.spent / Number(budget.limit_amount) * 100));
+    const state = pct >= 100 ? 'over' : pct >= 80 ? 'warn' : '';
+    const remaining = stats.remaining < 0 ? `${peso(Math.abs(stats.remaining))} over` : `${peso(stats.remaining)} left`;
+    return `<div class="budget-row"><div style="width:100%"><div class="account-row" style="padding:0 0 7px;border:0"><div><div class="account-name">${esc(budget.name)}</div><div class="account-kind">${esc(budget.category)} · ${esc(budget.period)}</div></div><div class="small">${esc(remaining)}</div></div><div class="progress-track"><div class="progress-fill ${state}" style="width:${pct.toFixed(1)}%"></div></div><div class="budget-footer"><span>${peso(stats.spent)} spent</span><span>${peso(budget.limit_amount)} limit</span></div></div></div>`;
+  }
+
+  function budgetStats(budget) {
+    const range = budgetPeriodBounds(budget.period);
+    const spent = app.data.transactions.reduce((sum, item) => {
+      const eligible = item.type === 'Expense' || item.type === 'Card Purchase';
+      return eligible && item.category.trim().toLowerCase() === budget.category.trim().toLowerCase() &&
+        item.date >= range.start && item.date <= range.end ? sum + Number(item.amount) : sum;
+    }, 0);
+    return { spent: Math.round(spent * 100) / 100, remaining: Math.round((Number(budget.limit_amount) - spent) * 100) / 100, range };
+  }
+
+  function budgetPeriodBounds(period) {
+    const [year, month, day] = app.data.today.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (period === 'Weekly') {
+      date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+      const start = date.toISOString().slice(0, 10);
+      date.setUTCDate(date.getUTCDate() + 6);
+      return { start, end: date.toISOString().slice(0, 10) };
+    }
+    if (period === 'Monthly') return { start: `${year}-${String(month).padStart(2, '0')}-01`, end: `${year}-${String(month).padStart(2, '0')}-${String(new Date(Date.UTC(year, month, 0)).getUTCDate()).padStart(2, '0')}` };
+    return { start: `${year}-01-01`, end: `${year}-12-31` };
+  }
+
+  function movementTable(rows, showActions) {
+    if (!rows.length) return emptyState('Nothing here yet', 'Your movements will appear here once you add them.');
+    return `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Movement</th><th>Category</th><th>Account / card</th><th class="amount-cell">Amount</th>${showActions ? '<th></th>' : ''}</tr></thead><tbody>${rows.map(item => {
+      const amountColor = item.type === 'Income' ? 'positive' : item.type === 'Expense' || item.type === 'Card Purchase' ? 'negative' : '';
+      return `<tr><td>${esc(formatDate(item.date))}</td><td><div class="movement-main">${esc(item.description)}</div><div class="movement-sub">${esc(item.type)}</div></td><td>${esc(item.category)}</td><td>${esc(accountOrCard(item))}</td><td class="amount-cell ${amountColor}">${item.type === 'Income' ? '+' : item.type === 'Expense' || item.type === 'Card Purchase' ? '−' : ''}${peso(item.amount)}</td>${showActions ? `<td><div class="table-actions"><button class="btn btn-quiet" data-action="edit-transaction" data-id="${esc(item.id)}" aria-label="Edit ${esc(item.description)}">Edit</button><button class="btn btn-quiet" data-action="delete-transaction" data-id="${esc(item.id)}" aria-label="Delete ${esc(item.description)}">Delete</button></div></td>` : ''}</tr>`;
+    }).join('')}</tbody></table></div>`;
+  }
+
+  function accountOrCard(item) {
+    if (item.type === 'Card Purchase' || item.type === 'Card Payment') return cardName(item.card_id);
+    const source = accountName(item.account_id);
+    return item.type === 'Transfer' ? `${source} → ${accountName(item.to_account_id)}` : source;
+  }
+
+  function accountName(id) {
+    const item = app.data.accounts.find(account => account.id === id);
+    return item ? item.name : '—';
+  }
+
+  function cardName(id) {
+    const item = app.data.cards.find(card => card.id === id);
+    return item ? item.nickname : '—';
+  }
+
+  function renderMovements() {
+    if (!app.data) return;
+    const filters = app.movementFilters || { search: '', type: '', category: '', from: '', to: '' };
+    let rows = app.data.transactions;
+    rows = rows.filter(item => (!filters.type || item.type === filters.type) &&
+      (!filters.category || item.category.toLowerCase() === filters.category.toLowerCase()) &&
+      (!filters.from || item.date >= filters.from) && (!filters.to || item.date <= filters.to) &&
+      (!filters.search || `${item.description} ${item.note} ${item.category} ${accountOrCard(item)}`.toLowerCase().includes(filters.search.toLowerCase())));
+    const categories = [...new Set(app.data.transactions.map(item => item.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    byId('movements').innerHTML = `${pageHead('Movements', 'Income, expenses, transfers and card activity.', '<button class="btn btn-primary" data-action="new-movement">+ Add movement</button>')}
+      <section class="panel"><form id="movement-filter-form"><div class="filters">
+        <div class="field"><label for="filter-search">Search</label><input id="filter-search" name="search" value="${esc(filters.search)}" placeholder="Description, account, note"></div>
+        <div class="field"><label for="filter-type">Type</label><select id="filter-type" name="type"><option value="">All types</option>${['Income', 'Expense', 'Transfer', 'Card Purchase', 'Card Payment'].map(type => `<option ${filters.type === type ? 'selected' : ''}>${esc(type)}</option>`).join('')}</select></div>
+        <div class="field"><label for="filter-category">Category</label><select id="filter-category" name="category"><option value="">All categories</option>${categories.map(category => `<option ${filters.category === category ? 'selected' : ''}>${esc(category)}</option>`).join('')}</select></div>
+        <div class="field"><label for="filter-from">From</label><input type="date" id="filter-from" name="from" value="${esc(filters.from)}"></div>
+        <div class="field"><label for="filter-to">To</label><input type="date" id="filter-to" name="to" value="${esc(filters.to)}"></div>
+        <button class="btn btn-secondary" type="submit">Apply filters</button><button class="btn btn-quiet" type="button" data-action="clear-filters">Clear</button>
+      </div></form>${movementTable(rows, true)}</section>
+      <section class="panel" id="movement-form-panel">${movementForm()}</section>`;
+    toggleMovementFields();
+  }
+
+  function movementForm() {
+    const transaction = app.editingTransaction || {};
+    return `<div class="section-head"><div><h2>${transaction.id ? 'Edit movement' : 'Add a movement'}</h2><p class="small">All amounts are recorded in PHP.</p></div>${transaction.id ? '<button class="btn btn-quiet" data-action="cancel-edit">Cancel edit</button>' : ''}</div>
+      <form id="movement-form" data-id="${esc(transaction.id || '')}"><div class="form-grid">
+        <div class="field"><label for="movement-type">Movement type</label><select id="movement-type" name="type" required>${['Income', 'Expense', 'Transfer', 'Card Purchase', 'Card Payment'].map(type => `<option value="${esc(type)}" ${transaction.type === type ? 'selected' : ''}>${esc(type)}</option>`).join('')}</select></div>
+        <div class="field"><label for="movement-date">Date</label><input id="movement-date" name="date" type="date" required value="${esc(transaction.date || app.data.today)}"></div>
+        <div class="field full"><label for="movement-description">Description</label><input id="movement-description" name="description" maxlength="120" required value="${esc(transaction.description || '')}" placeholder="e.g. Monthly salary"></div>
+        <div class="field"><label for="movement-amount">Amount (₱)</label><input id="movement-amount" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required value="${esc(transaction.amount || '')}" placeholder="0.00"></div>
+        <div class="field"><label for="movement-category">Category</label><input id="movement-category" name="category" maxlength="60" required value="${esc(transaction.category || '')}" placeholder="e.g. Food, Salary"></div>
+        <div class="field account-field"><label for="movement-account">Cash / bank account</label><select id="movement-account" name="account_id">${accountOptions(transaction.account_id)}</select></div>
+        <div class="field to-account-field"><label for="movement-to-account">Destination account</label><select id="movement-to-account" name="to_account_id">${accountOptions(transaction.to_account_id)}</select></div>
+        <div class="field card-field"><label for="movement-card">Credit card</label><select id="movement-card" name="card_id">${cardOptions(transaction.card_id)}</select></div>
+        <div class="field full"><label for="movement-note">Note <span class="muted">(optional)</span></label><textarea id="movement-note" name="note" maxlength="500" placeholder="Add a note">${esc(transaction.note || '')}</textarea></div>
+      </div><div class="form-actions"><button class="btn btn-primary" type="submit">${transaction.id ? 'Save changes' : 'Save movement'}</button><span class="small">A card payment reduces cash and card debt, not expenses.</span></div></form>`;
+  }
+
+  function accountOptions(selected) {
+    return `<option value="">Choose account</option>${app.data.accounts.map(item => `<option value="${esc(item.id)}" ${selected === item.id ? 'selected' : ''}>${esc(item.name)} · ${esc(item.type)}</option>`).join('')}`;
+  }
+
+  function cardOptions(selected) {
+    return `<option value="">Choose card</option>${app.data.cards.map(item => `<option value="${esc(item.id)}" ${selected === item.id ? 'selected' : ''}>${esc(item.nickname)} · •••• ${esc(item.last4)}</option>`).join('')}`;
+  }
+
+  function toggleMovementFields() {
+    const form = byId('movement-form');
+    if (!form) return;
+    const type = form.elements.type.value;
+    const showAccount = ['Income', 'Expense', 'Transfer', 'Card Payment'].includes(type);
+    form.querySelector('.account-field').hidden = !showAccount;
+    form.querySelector('.to-account-field').hidden = type !== 'Transfer';
+    form.querySelector('.card-field').hidden = type !== 'Card Purchase' && type !== 'Card Payment';
+    form.elements.account_id.required = ['Income', 'Expense', 'Transfer', 'Card Payment'].includes(type);
+    form.elements.to_account_id.required = type === 'Transfer';
+    form.elements.card_id.required = type === 'Card Purchase' || type === 'Card Payment';
+    const category = form.elements.category;
+    if (type === 'Transfer' && (!category.value || category.value === 'Transfer')) category.value = 'Transfer';
+    if (type === 'Card Payment' && (!category.value || category.value === 'Card Payment')) category.value = 'Card Payment';
+  }
+
+  function renderAccounts() {
+    if (!app.data) return;
+    const cards = app.data.accounts.map(account => `<article class="entity-card"><div class="entity-title"><div><h3>${esc(account.name)}</h3><span class="pill">${esc(account.type)}</span></div><span class="small">${esc(account.id)}</span></div><div class="small">Current balance</div><div class="money">${peso(account.balance)}</div><div class="entity-meta">Opening balance · ${peso(account.opening_balance)}</div><div class="entity-actions"><button class="btn btn-secondary" data-action="edit-account" data-id="${esc(account.id)}">Edit</button><button class="btn btn-danger" data-action="delete-account" data-id="${esc(account.id)}">Delete</button></div></article>`).join('');
+    const editing = app.editingAccount || {};
+    byId('accounts').innerHTML = `${pageHead('Accounts', 'Cash, bank and e-wallet balances recalculate from your ledger.')}
+      <section class="panel"><div class="section-head"><div><h2>${editing.id ? 'Edit account' : 'Add an account'}</h2><p class="small">Account names must be unique. Opening balance can be zero.</p></div>${editing.id ? '<button class="btn btn-quiet" data-action="cancel-account">Cancel</button>' : ''}</div>
+      <form id="account-form" data-id="${esc(editing.id || '')}"><div class="form-grid">
+        <div class="field"><label for="account-name">Account name</label><input id="account-name" name="name" maxlength="60" required value="${esc(editing.name || '')}" placeholder="e.g. BPI Savings"></div>
+        <div class="field"><label for="account-type">Type</label><select id="account-type" name="type">${['Cash', 'Bank', 'E-wallet'].map(type => `<option ${editing.type === type ? 'selected' : ''}>${esc(type)}</option>`).join('')}</select></div>
+        <div class="field"><label for="account-opening">Opening balance (₱)</label><input id="account-opening" name="opening_balance" type="number" min="0" step="0.01" inputmode="decimal" required value="${esc(editing.opening_balance == null ? '0' : editing.opening_balance)}"></div>
+      </div><div class="form-actions"><button class="btn btn-primary" type="submit">${editing.id ? 'Save account' : 'Add account'}</button></div></form></section>
+      <section class="grid card-grid">${cards || emptyState('No accounts added', 'Add your first cash, bank, or e-wallet account above.')}</section>`;
+  }
+
+  function renderBudgets() {
+    if (!app.data) return;
+    const editing = app.editingBudget || {};
+    const rows = app.data.budgets.map(budget => `<article class="entity-card"><div class="entity-title"><div><h3>${esc(budget.name)}</h3><span class="pill">${esc(budget.period)}</span></div><span class="small">${esc(budget.category)}</span></div>${budgetSummary(budget)}<div class="entity-actions"><button class="btn btn-secondary" data-action="edit-budget" data-id="${esc(budget.id)}">Edit</button><button class="btn btn-danger" data-action="delete-budget" data-id="${esc(budget.id)}">Delete</button></div></article>`).join('');
+    byId('budgets').innerHTML = `${pageHead('Budgets', 'Track category spending by week, month or year. Card purchases count; card payments do not.')}
+      <section class="panel"><div class="section-head"><div><h2>${editing.id ? 'Edit budget' : 'Create a budget'}</h2><p class="small">Category matching ignores capitalization and surrounding spaces.</p></div>${editing.id ? '<button class="btn btn-quiet" data-action="cancel-budget">Cancel</button>' : ''}</div>
+      <form id="budget-form" data-id="${esc(editing.id || '')}"><div class="form-grid">
+        <div class="field"><label for="budget-name">Budget name</label><input id="budget-name" name="name" maxlength="60" required value="${esc(editing.name || '')}" placeholder="e.g. Groceries"></div>
+        <div class="field"><label for="budget-category">Expense category</label><input id="budget-category" name="category" maxlength="60" required value="${esc(editing.category || '')}" placeholder="e.g. Food"></div>
+        <div class="field"><label for="budget-period">Period</label><select id="budget-period" name="period">${['Weekly', 'Monthly', 'Yearly'].map(period => `<option ${editing.period === period ? 'selected' : ''}>${esc(period)}</option>`).join('')}</select></div>
+        <div class="field"><label for="budget-limit">Limit (₱)</label><input id="budget-limit" name="limit_amount" type="number" min="0.01" step="0.01" inputmode="decimal" required value="${esc(editing.limit_amount || '')}" placeholder="0.00"></div>
+      </div><div class="form-actions"><button class="btn btn-primary" type="submit">${editing.id ? 'Save budget' : 'Add budget'}</button></div></form></section>
+      <section class="grid card-grid">${rows || emptyState('No budgets yet', 'Create a budget above to see spending progress for the active period.')}</section>`;
+  }
+
+  function renderCards() {
+    if (!app.data) return;
+    const editing = app.editingCard || {};
+    const totalLimit = app.data.cards.reduce((sum, card) => sum + Number(card.credit_limit), 0);
+    const totalOwed = app.data.cards.reduce((sum, card) => sum + Number(card.balance_owed), 0);
+    const totalAvailable = app.data.cards.reduce((sum, card) => sum + Number(card.available_credit), 0);
+    const totalUtilization = totalLimit > 0 ? totalOwed / totalLimit * 100 : 0;
+    const cardTiles = app.data.cards.map(card => {
+      const activity = app.data.activities.filter(item => item.card_id === card.id);
+      const utilization = Math.max(0, Number(card.utilization));
+      return `<article class="entity-card"><div class="entity-title"><div><h3>${esc(card.nickname)}</h3><span class="entity-meta">${esc(card.issuer)} · •••• ${esc(card.last4)}</span></div><span class="pill ${utilization >= 80 ? 'amber' : 'red'}">${utilization.toFixed(1)}%</span></div>
+        <div class="small">Current balance owed</div><div class="money">${peso(card.balance_owed)}</div><div class="entity-meta">${peso(card.available_credit)} available of ${peso(card.credit_limit)}</div>
+        <div class="progress-track"><div class="progress-fill ${utilization >= 100 ? 'over' : utilization >= 80 ? 'warn' : ''}" style="width:${Math.min(100, utilization).toFixed(1)}%"></div></div>
+        <div class="entity-meta">${activity.length} activities · Starting owed ${peso(card.starting_balance_owed)}</div>
+        <div class="entity-actions"><button class="btn btn-secondary" data-action="edit-card" data-id="${esc(card.id)}">Edit</button><button class="btn btn-danger" data-action="delete-card" data-id="${esc(card.id)}">Delete</button></div></article>`;
+    }).join('');
+    const history = app.data.activities.map(activity => `<tr><td>${esc(formatDate(activity.date))}</td><td><div class="movement-main">${esc(activity.description)}</div><div class="movement-sub">${esc(activity.type)} · ${esc(cardName(activity.card_id))}</div></td><td>${esc(activity.category)}</td><td>${activity.type === 'Card Payment' ? esc(accountName(activity.account_id)) : '—'}</td><td class="amount-cell">${activity.type === 'Card Purchase' ? '+' : '−'}${peso(activity.amount)}</td></tr>`).join('');
+    byId('cards').innerHTML = `${pageHead('Credit cards', 'Track card balances and activity without storing full card details.')}
+      <div class="grid kpi-grid"><article class="kpi"><div class="kpi-label">Total credit limit</div><div class="kpi-value">${peso(totalLimit)}</div><div class="kpi-detail">${app.data.cards.length} cards</div></article><article class="kpi"><div class="kpi-label">Total balance owed</div><div class="kpi-value">${peso(totalOwed)}</div><div class="kpi-detail">Purchases less payments</div></article><article class="kpi"><div class="kpi-label">Total available credit</div><div class="kpi-value">${peso(totalAvailable)}</div><div class="kpi-detail">Across all cards</div></article><article class="kpi"><div class="kpi-label">Portfolio utilization</div><div class="kpi-value">${totalUtilization.toFixed(1)}%</div><div class="kpi-detail">Owed / total credit limit</div></article></div>
+      <section class="panel"><div class="section-head"><div><h2>${editing.id ? 'Edit a card' : 'Add a credit card'}</h2><p class="small">Only store a nickname, issuer and last 4 digits. Never enter card numbers, CVV, PIN or bank credentials.</p></div>${editing.id ? '<button class="btn btn-quiet" data-action="cancel-card">Cancel</button>' : ''}</div>
+      <form id="card-form" data-id="${esc(editing.id || '')}"><div class="form-grid">
+        <div class="field"><label for="card-nickname">Card nickname</label><input id="card-nickname" name="nickname" maxlength="60" required value="${esc(editing.nickname || '')}" placeholder="e.g. Everyday Visa"></div>
+        <div class="field"><label for="card-issuer">Issuer</label><input id="card-issuer" name="issuer" maxlength="60" required value="${esc(editing.issuer || '')}" placeholder="e.g. BDO"></div>
+        <div class="field"><label for="card-last4">Last 4 digits</label><input id="card-last4" name="last4" type="text" inputmode="numeric" pattern="\\d{4}" maxlength="4" required value="${esc(editing.last4 || '')}" placeholder="1234"></div>
+        <div class="field"><label for="card-limit">Credit limit (₱)</label><input id="card-limit" name="credit_limit" type="number" min="0.01" step="0.01" inputmode="decimal" required value="${esc(editing.credit_limit || '')}" placeholder="0.00"></div>
+        <div class="field"><label for="card-starting">Starting balance owed (₱)</label><input id="card-starting" name="starting_balance_owed" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(editing.starting_balance_owed == null ? '0' : editing.starting_balance_owed)}"></div>
+      </div><div class="form-actions"><button class="btn btn-primary" type="submit">${editing.id ? 'Save card' : 'Add card'}</button></div></form></section>
+      <section class="grid card-grid">${cardTiles || emptyState('No cards added', 'Add a credit card to track purchases, payments and available credit.')}</section>
+      <section class="panel"><div class="section-head"><div><h2>Card purchase</h2><p class="small">Counts as an expense and budget spending, but does not reduce account cash.</p></div></div>${cardActivityForm('Card Purchase')}</section>
+      <section class="panel"><div class="section-head"><div><h2>Card payment</h2><p class="small">Reduces the selected account balance and card debt, but is not a second expense.</p></div></div>${cardActivityForm('Card Payment')}</section>
+      <section class="panel"><div class="section-head"><h2>Card activity history</h2></div>${history ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Activity</th><th>Category</th><th>Paid from</th><th class="amount-cell">Amount</th></tr></thead><tbody>${history}</tbody></table></div>` : emptyState('No card activity', 'Purchases and payments will appear here.')}</section>`;
+  }
+
+  function cardActivityForm(type) {
+    const isPayment = type === 'Card Payment';
+    return `<form class="card-activity-form" data-type="${esc(type)}"><div class="form-grid">
+      <div class="field"><label>${isPayment ? 'Card' : 'Credit card'}</label><select name="card_id" required>${cardOptions('')}</select></div>
+      ${isPayment ? `<div class="field"><label>Payment account</label><select name="account_id" required>${accountOptions('')}</select></div>` : ''}
+      <div class="field"><label>Description</label><input name="description" maxlength="120" required placeholder="${isPayment ? 'e.g. Monthly card payment' : 'e.g. Grocery purchase'}"></div>
+      <div class="field"><label>${isPayment ? 'Payment amount (₱)' : 'Purchase amount (₱)'}</label><input name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required placeholder="0.00"></div>
+      <div class="field"><label>${isPayment ? 'Category' : 'Expense category'}</label><input name="category" maxlength="60" required value="${isPayment ? 'Card Payment' : ''}" placeholder="${isPayment ? 'Card Payment' : 'e.g. Food'}"></div>
+      <div class="field"><label>Date</label><input name="date" type="date" required value="${esc(app.data.today)}"></div>
+      <div class="field full"><label>Note <span class="muted">(optional)</span></label><input name="note" maxlength="500" placeholder="Add a note"></div>
+    </div><div class="form-actions"><button class="btn btn-primary" type="submit">Record ${isPayment ? 'payment' : 'purchase'}</button></div></form>`;
+  }
+
+  function onChange(event) {
+    if (event.target.id === 'movement-type') toggleMovementFields();
+    if (event.target.id === 'overview-period') {
+      app.dashboardPeriod = event.target.value;
+      renderOverview();
+      showTab('overview');
+    }
+  }
+
+  function onSubmit(event) {
+    const form = event.target;
+    if (form.id === 'movement-filter-form') {
+      event.preventDefault();
+      app.movementFilters = Object.fromEntries(new FormData(form).entries());
+      renderMovements();
+      showTab('movements');
+      return;
+    }
+    const handlers = {
+      'movement-form': ['saveTransaction', data => ({ ...data, id: form.dataset.id || undefined })],
+      'account-form': ['saveAccount', data => ({ ...data, id: form.dataset.id || undefined })],
+      'budget-form': ['saveBudget', data => ({ ...data, id: form.dataset.id || undefined })],
+      'card-form': ['saveCard', data => ({ ...data, id: form.dataset.id || undefined })]
+    };
+    if (handlers[form.id]) {
+      event.preventDefault();
+      const [action, prepare] = handlers[form.id];
+      submitForm(form, action, prepare(Object.fromEntries(new FormData(form).entries())));
+      return;
+    }
+    if (form.classList.contains('card-activity-form')) {
+      event.preventDefault();
+      const data = Object.fromEntries(new FormData(form).entries());
+      data.type = form.dataset.type;
+      submitForm(form, 'saveTransaction', data);
+    }
+  }
+
+  function submitForm(form, action, payload) {
+    const sensitiveMessage = sensitiveFormMessage(form);
+    if (sensitiveMessage) return showError(sensitiveMessage);
+    const button = form.querySelector('[type="submit"]');
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Saving…';
+    google.script.run.withSuccessHandler(response => {
+      button.disabled = false;
+      button.textContent = original;
+      if (!response || !response.ok) return showError(response && response.error || 'Could not save your changes.');
+      app.data = response.snapshot;
+      app.editingTransaction = app.editingAccount = app.editingBudget = app.editingCard = null;
+      showSuccess('Saved successfully.');
+      renderAll();
+    }).withFailureHandler(error => {
+      button.disabled = false;
+      button.textContent = original;
+      showError(error && error.message || 'Could not save your changes.');
+    }).api(action, payload);
+  }
+
+  function sensitiveFormMessage(form) {
+    const data = new FormData(form);
+    for (const [key, raw] of data.entries()) {
+      if (key === 'last4') continue;
+      if (/(full.?card.?number|card.?number|card.?no)/i.test(key)) return 'Full card numbers are not allowed. Store only the card’s last 4 digits.';
+      if (/(cvv|cvc|security.?code|pin|password|passcode|credential|bank.?(login|user.?name|account))/i.test(key)) return 'Do not enter CVV/CVC codes, PINs, passwords, or bank credentials. This app never stores them.';
+      if (typeof raw !== 'string') continue;
+      const value = raw.trim();
+      if (/^=/.test(value)) return 'Text cannot begin with a spreadsheet formula character.';
+      if (/\b(cvv|cvc|security\s*code|pin|password|passcode|credentials?|bank\s*(login|user.?name|credentials?))\b/i.test(value)) {
+        return 'Do not enter CVV/CVC codes, PINs, passwords, or bank credentials. This app never stores them.';
+      }
+      if (/(?:\d[\s-]*){13,19}/.test(value)) return 'Full card numbers are not allowed. Store only the card’s last 4 digits.';
+    }
+    return '';
+  }
+
+  function onAction(event) {
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    const action = button.dataset.action;
+    const id = button.dataset.id;
+    if (action === 'new-movement') {
+      app.editingTransaction = null;
+      showTab('movements');
+      renderMovements();
+      byId('movement-description').focus();
+    } else if (action === 'go-accounts') showTab('accounts');
+    else if (action === 'go-budgets') showTab('budgets');
+    else if (action === 'go-movements') showTab('movements');
+    else if (action === 'clear-filters') {
+      app.movementFilters = null;
+      renderMovements();
+    } else if (action === 'cancel-edit') {
+      app.editingTransaction = null;
+      renderMovements();
+    } else if (action === 'cancel-account') {
+      app.editingAccount = null;
+      renderAccounts();
+    } else if (action === 'cancel-budget') {
+      app.editingBudget = null;
+      renderBudgets();
+    } else if (action === 'cancel-card') {
+      app.editingCard = null;
+      renderCards();
+    } else if (action === 'edit-transaction') {
+      app.editingTransaction = app.data.transactions.find(item => item.id === id);
+      showTab('movements');
+      renderMovements();
+      byId('movement-form-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (action === 'delete-transaction') {
+      const row = app.data.transactions.find(item => item.id === id);
+      confirmDelete(`Delete “${row ? row.description : 'this movement'}”? This will update account and card balances.`, 'deleteTransaction', { id }, button);
+    } else if (action === 'edit-account') {
+      app.editingAccount = app.data.accounts.find(item => item.id === id);
+      renderAccounts();
+      byId('account-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (action === 'delete-account') {
+      confirmDelete('Delete this account? Accounts with linked movement history cannot be deleted.', 'deleteAccount', { id }, button);
+    } else if (action === 'edit-budget') {
+      app.editingBudget = app.data.budgets.find(item => item.id === id);
+      renderBudgets();
+      byId('budget-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (action === 'delete-budget') {
+      confirmDelete('Delete this budget?', 'deleteBudget', { id }, button);
+    } else if (action === 'edit-card') {
+      app.editingCard = app.data.cards.find(item => item.id === id);
+      renderCards();
+      byId('card-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (action === 'delete-card') {
+      confirmDelete('Delete this card? Cards with linked activity cannot be deleted.', 'deleteCard', { id }, button);
+    } else if (action === 'initialize') {
+      button.disabled = true;
+      google.script.run.withSuccessHandler(response => {
+        if (!response || !response.ok) {
+          button.disabled = false;
+          return showError(response && response.error || 'Could not initialize the database.');
+        }
+        showSuccess(response.message || 'Database is ready.');
+        loadData();
+      }).withFailureHandler(error => {
+        button.disabled = false;
+        showError(error && error.message || 'Could not initialize the database.');
+      }).api('setupDatabase');
+    }
+  }
+
+  function confirmDelete(message, action, payload, button) {
+    if (!window.confirm(message)) return;
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Deleting…';
+    google.script.run.withSuccessHandler(response => {
+      if (!response || !response.ok) {
+        button.disabled = false;
+        button.textContent = original;
+        return showError(response && response.error || 'Could not delete the record.');
+      }
+      app.data = response.snapshot;
+      showSuccess('Deleted successfully.');
+      renderAll();
+    }).withFailureHandler(error => {
+      button.disabled = false;
+      button.textContent = original;
+      showError(error && error.message || 'Could not delete the record.');
+    }).api(action, payload);
+  }
+
+  function showError(message) {
+    const banner = byId('banner');
+    const text = esc(message);
+    const needsSetup = /not initialized|database is not initialized/i.test(message);
+    banner.classList.remove('success');
+    banner.innerHTML = `${text}${needsSetup ? ' <button class="btn btn-secondary" data-action="initialize" style="margin-left:8px">Initialize spreadsheet</button>' : ''}`;
+    banner.hidden = false;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function showSuccess(message) {
+    const banner = byId('banner');
+    banner.classList.add('success');
+    banner.textContent = message;
+    banner.hidden = false;
+    clearTimeout(app.bannerTimer);
+    app.bannerTimer = setTimeout(clearBanner, 3500);
+  }
+
+  function clearBanner() {
+    const banner = byId('banner');
+    banner.hidden = true;
+    banner.textContent = '';
+  }
+</script>
